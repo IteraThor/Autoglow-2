@@ -59,7 +59,7 @@
     if (text !== void 0 && text !== null) node.textContent = String(text);
     return node;
   }
-  var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var sleep = (ms2) => new Promise((resolve) => setTimeout(resolve, ms2));
   var hiddenText = (key2) => {
     var _a;
     return (((_a = ctx.settings) == null ? void 0 : _a.hidden_texts) || []).includes(key2);
@@ -140,7 +140,7 @@
 
   // js/livecam.js
   var MEDIA_SELECTOR = ":scope > img, :scope > video, :scope > canvas.cam-live";
-  var workerUrl = "/studio/js/camera-worker.bundle.js";
+  var workerUrl = "/studio/js/camera-worker.bundle.js?v=2";
   var frameW = (f) => {
     var _a;
     return (_a = f.displayWidth) != null ? _a : f.width;
@@ -153,6 +153,7 @@
   var FIRST_FRAME_MS = 15e3;
   var h264Supported = () => typeof VideoDecoder !== "undefined";
   function createLiveCamera(url, { format = "mjpeg", onError, onEnded } = {}) {
+    const lag = { format, samples: [], bytes: 0, dropped: 0 };
     const canvas = document.createElement("canvas");
     canvas.className = "cam-live";
     canvas.width = 16;
@@ -160,6 +161,7 @@
     const g = canvas.getContext("2d", { alpha: false, desynchronized: true });
     let bitmap = null;
     let pending = null;
+    let pendingLag = null;
     let raf = 0;
     let closed = false;
     let seq = 0;
@@ -170,7 +172,8 @@
       complete: { get: () => !!bitmap },
       frameSeq: { get: () => seq },
       bitmap: { get: () => bitmap },
-      stats: { get: () => __spreadProps(__spreadValues({}, stats), { shown: seq }) }
+      stats: { get: () => __spreadProps(__spreadValues({}, stats), { shown: seq }) },
+      lag: { get: () => lag }
     });
     const present = () => {
       var _a;
@@ -178,6 +181,12 @@
       if (closed || !pending) return;
       const next = pending;
       pending = null;
+      if (pendingLag) {
+        pendingLag.shown = Date.now();
+        lag.samples.push(pendingLag);
+        if (lag.samples.length > 300) lag.samples.shift();
+        pendingLag = null;
+      }
       const resized = !bitmap || frameW(bitmap) !== frameW(next) || frameH(bitmap) !== frameH(next);
       if (bitmap) bitmap.close();
       bitmap = next;
@@ -220,6 +229,9 @@
         stats.decoded++;
         if (pending) pending.close();
         pending = data.frame;
+        pendingLag = data.lag || null;
+        lag.bytes = data.bytes || 0;
+        lag.dropped = data.dropped;
         if (!raf) raf = requestAnimationFrame(present);
       } else if (data.type === "error") {
         clearInterval(watchdog);
@@ -1063,7 +1075,7 @@ void main() {
     const ys = corners.map((c) => c[1]).sort((a, b) => a - b);
     return { point, picture: [xs[1], ys[1], xs[2], ys[2]] };
   }
-  function setDartFocus(box, cam, focus2, ms = 700) {
+  function setDartFocus(box, cam, focus2, ms2 = 700) {
     let dz = 1;
     let dx = 0;
     let dy = 0;
@@ -1079,7 +1091,7 @@ void main() {
       dx = fit2(-dz * at.point[0], box.clientWidth / 2, x0, x1);
       dy = fit2(-dz * at.point[1], box.clientHeight / 2, y0, y1);
     }
-    box.style.setProperty("--dart-ms", `${Math.round(ms)}ms`);
+    box.style.setProperty("--dart-ms", `${Math.round(ms2)}ms`);
     box.style.setProperty("--dart-zoom", String(dz));
     box.style.setProperty("--dart-x", `${dx.toFixed(1)}px`);
     box.style.setProperty("--dart-y", `${dy.toFixed(1)}px`);
@@ -1306,11 +1318,11 @@ void main() {
     return ((_b = (_a = ctx.settings) == null ? void 0 : _a.cameras) == null ? void 0 : _b.board) || {};
   };
   function later(atSeconds, fn) {
-    const ms = Math.max(0, atSeconds * 1e3 - Date.now());
+    const ms2 = Math.max(0, atSeconds * 1e3 - Date.now());
     const id = setTimeout(() => {
       timers = timers.filter((t2) => t2 !== id);
       fn();
-    }, ms);
+    }, ms2);
     timers.push(id);
   }
   function focus(dart, dz, moveSeconds, outAt) {
@@ -2679,6 +2691,98 @@ void main() {
     if (box) box.replaceChildren();
   }
 
+  // js/lagmeter.js
+  var WINDOW_MS = 2e3;
+  var CLOCK_EVERY_MS = 15e3;
+  var NAMES = { camBoard: "Board camera", camPlayer: "Player camera" };
+  var offset = 0;
+  var rtt = null;
+  async function syncClock() {
+    let best2 = null;
+    for (let i = 0; i < 5; i++) {
+      const t0 = Date.now();
+      try {
+        const res = await fetch("/api/studio/clock", { cache: "no-store" });
+        const { now } = await res.json();
+        const t1 = Date.now();
+        if (!best2 || t1 - t0 < best2.rtt) best2 = { rtt: t1 - t0, offset: now - (t0 + t1) / 2 };
+      } catch (e) {
+      }
+    }
+    if (best2) ({ offset, rtt } = best2);
+  }
+  var median = (list) => {
+    if (!list.length) return null;
+    const s = [...list].sort((a, b) => a - b);
+    return s[Math.floor(s.length / 2)];
+  };
+  var ms = (v) => v == null ? "\u2013" : `${Math.round(v)} ms`;
+  var level = (v, ok, bad) => v == null ? "" : v <= ok ? "ok" : v <= bad ? "warn" : "bad";
+  function measure(canvas, prev2) {
+    const lag = canvas.lag;
+    const now = Date.now();
+    const samples = lag.samples.filter((s) => now - s.shown <= WINDOW_MS);
+    const seconds = prev2 ? (now - prev2.at) / 1e3 : 0;
+    const mbit = prev2 && seconds > 0 ? (lag.bytes - prev2.bytes) * 8 / seconds / 1e6 : null;
+    const net = median(samples.map((s) => s.arrived + offset - s.sent));
+    const decode = median(samples.map((s) => s.decoded - s.arrived));
+    const draw2 = median(samples.map((s) => s.shown - s.decoded));
+    const encode = lag.format === "h264" ? median(samples.map((s) => s.encode)) : null;
+    const total = median(samples.map((s) => s.shown + offset - s.sent + (s.encode || 0)));
+    const queued2 = samples.length ? Math.max(...samples.map((s) => s.queued || 0)) : null;
+    return {
+      at: now,
+      bytes: lag.bytes,
+      format: lag.format,
+      size: `${canvas.width}\xD7${canvas.height}`,
+      fps: samples.length / (WINDOW_MS / 1e3),
+      mbit,
+      net,
+      decode,
+      draw: draw2,
+      encode,
+      total,
+      queued: queued2,
+      stamped: samples.length > 0
+    };
+  }
+  function verdict(m) {
+    if (!m.stamped) return "No stamped frames yet";
+    if (m.net > 250 || m.queued >= 3) return `Network too slow for this stream (${m.mbit == null ? "?" : m.mbit.toFixed(1)} Mbit/s): try a cable, 5 GHz WiFi or a lower camera resolution`;
+    if (m.decode + m.draw > 150) return "This screen is slow to decode and draw the picture";
+    if (m.encode > 150) return "The H.264 encoder on the AutoGlow computer is slow";
+    if (m.total <= 250) return "AutoGlow \u2192 this screen is fast. Any delay you still see comes before AutoGlow (camera, Autodarts)";
+    return "Some delay between AutoGlow and this screen";
+  }
+  function startLagMeter() {
+    const box = document.createElement("div");
+    box.className = "lag-meter";
+    box.style.cssText = "position:fixed;left:12px;top:12px;z-index:100000;max-width:min(560px,calc(100vw - 24px));padding:10px 14px;border-radius:8px;background:rgba(0,0,0,.82);color:#fff;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;pointer-events:none";
+    document.body.appendChild(box);
+    const colors = { ok: "#4ade80", warn: "#facc15", bad: "#f87171", "": "#fff" };
+    const cell = (label, v, ok, bad) => `<span style="color:${colors[level(v, ok, bad)]}">${label} ${ms(v)}</span>`;
+    const prev2 = /* @__PURE__ */ new WeakMap();
+    syncClock();
+    setInterval(syncClock, CLOCK_EVERY_MS);
+    setInterval(() => {
+      var _a, _b;
+      const rows = [];
+      document.querySelectorAll(".cam").forEach((cam) => {
+        const canvas = cam.querySelector("canvas.cam-live");
+        const name = NAMES[cam.id] || cam.id;
+        if (!(canvas == null ? void 0 : canvas.lag)) {
+          if (cam.querySelector("img, video")) rows.push(`<div><b>${name}</b>: not an AutoGlow camera stream, not measured</div>`);
+          return;
+        }
+        const m = measure(canvas, prev2.get(canvas));
+        prev2.set(canvas, m);
+        rows.push(`<div style="margin-top:6px"><b>${name}</b> \xB7 ${m.format === "h264" ? "H.264" : "MJPEG"} ${m.size} \xB7 ${m.fps.toFixed(0)} fps \xB7 ${m.mbit == null ? "\u2013" : m.mbit.toFixed(1)} Mbit/s</div><div style="font-size:20px;color:${colors[level(m.total, 250, 600)]}">AutoGlow \u2192 screen ${ms(m.total)}</div><div>${cell("Network", m.net, 120, 300)} \xB7 ${cell("Decode", m.decode, 60, 150)} \xB7 ${cell("Draw", m.draw, 40, 100)}${m.encode == null ? "" : ` \xB7 ${cell("Encode", m.encode, 60, 150)}`}${m.queued == null ? "" : ` \xB7 <span style="color:${colors[m.queued >= 3 ? "bad" : m.queued ? "warn" : "ok"]}">Waiting ${m.queued}</span>`}</div><div style="opacity:.85">${verdict(m)}</div>`);
+      });
+      const zoom = outputDelay();
+      box.innerHTML = `<div><b>Lag readout</b> \xB7 camera fps ${(_b = (_a = ctx.settings) == null ? void 0 : _a.relay_fps) != null ? _b : "?"} \xB7 dart zoom delay ${zoom ? `${zoom} s` : "off"} \xB7 clock \xB1${rtt == null ? "?" : Math.round(rtt / 2)} ms</div>` + (rows.join("") || "<div>No camera on screen</div>") + '<div style="opacity:.6;margin-top:6px">Camera \u2192 AutoGlow is not measured</div>';
+    }, 1e3);
+  }
+
   // js/main.js
   var params = new URLSearchParams(location.search);
   ctx.demo = params.get("demo") === "1";
@@ -2709,6 +2813,7 @@ void main() {
   setTimeout(() => $4("hint").classList.add("gone"), 4e3);
   if (CHROMA) document.body.dataset.chroma = "green";
   initCameras($4("cams"), $4("blur"));
+  if (params.get("debug") === "1") startLagMeter();
   var miniBoard = new MiniBoard($4("miniBoard"));
   var demoFeed = ctx.demo ? new DemoFeed() : null;
   var scene = null;

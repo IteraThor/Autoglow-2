@@ -441,7 +441,8 @@ fn parse_delay(req: &Req) -> f64 {
 }
 
 fn mjpeg_part(frame: &[u8]) -> bytes::Bytes {
-    let mut b = format!("--{}\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n", STREAM_BOUNDARY, frame.len()).into_bytes();
+    // X-Sent: when the frame left AutoGlow (Unix ms), for the live page's lag readout
+    let mut b = format!("--{}\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nX-Sent: {}\r\n\r\n", STREAM_BOUNDARY, frame.len(), crate::studio_video::unix_ms()).into_bytes();
     b.extend_from_slice(frame);
     b.extend_from_slice(b"\r\n");
     bytes::Bytes::from(b)
@@ -490,6 +491,11 @@ pub async fn camera_stream(State(s): State<S>, req: Req) -> ApiResult {
     r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache, no-store, must-revalidate"));
     r.headers_mut().insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
     Ok(r)
+}
+
+/// This computer's clock (Unix ms): the live page's lag readout lines its own clock up with it
+pub async fn clock() -> ApiResult {
+    ok(json!({"now": crate::studio_video::unix_ms()}))
 }
 
 /// A Studio output reports a camera problem (TVs have no developer tools): written to the log
@@ -543,8 +549,14 @@ pub async fn camera_video(State(s): State<S>, req: Req) -> ApiResult {
         if let Some(f) = first {
             return Some((Ok::<_, std::io::Error>(f), (None, g)));
         }
-        let frag = g.2.as_mut()?.rx.recv().await.flatten()?;
-        Some((Ok(bytes::Bytes::from((*frag).clone())), (None, g)))
+        let rx = &mut g.2.as_mut()?.rx;
+        let frag = rx.recv().await.flatten()?;
+        let mut out = (*frag).clone();
+        // How many fragments still wait for this viewer: a backlog means the network is too slow
+        if out.len() >= crate::studio_video::STAMP_SIZE && &out[4..8] == b"agts" {
+            out[20..24].copy_from_slice(&(rx.len() as u32).to_be_bytes());
+        }
+        Some((Ok(bytes::Bytes::from(out)), (None, g)))
     });
     let mut r = Response::new(Body::from_stream(stream));
     r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("video/mp4"));

@@ -2,7 +2,8 @@
 //   idle (blurred camera + title; with two players picked in the Autodarts lobby: versus and player cards)
 //   -> intro (versus) -> stinger -> live (cameras + scoreboard)
 //   -> leg summary -> ... -> match end (winner + stats) -> idle
-// Scenes can also be cued from AutoGlow › Studio. URL options: ?demo=1 scripted match, ?chroma=green.
+// Scenes can also be cued from AutoGlow › Studio. URL options: ?demo=1 scripted match, ?chroma=green,
+// ?debug=1 camera lag readout (lagmeter.js).
 
 import './tv-compat.js';
 import { ctx, displayName, t, tn, el, sleep } from './ctx.js';
@@ -16,6 +17,7 @@ import {
 } from './scenes.js';
 import { DemoFeed, sampleState, sampleBullOff } from './demo.js';
 import { renderBullOff, resetBullOff, tieView } from './bulloff.js';
+import { startLagMeter } from './lagmeter.js';
 
 const params = new URLSearchParams(location.search);
 ctx.demo = params.get('demo') === '1';
@@ -51,6 +53,7 @@ setTimeout(() => $('hint').classList.add('gone'), 4000);
 if (CHROMA) document.body.dataset.chroma = 'green';
 
 initCameras($('cams'), $('blur'));
+if (params.get('debug') === '1') startLagMeter();
 const miniBoard = new MiniBoard($('miniBoard'));
 const demoFeed = ctx.demo ? new DemoFeed() : null;
 

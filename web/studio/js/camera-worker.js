@@ -8,12 +8,14 @@
 // the newest one at each screen refresh (livecam.js).
 //
 // Messages in:  { type: 'open', url, format: 'h264' | 'mjpeg' }  /  { type: 'close' }
-// Messages out: { type: 'frame', frame, received, dropped }  /  { type: 'error', message, status }  /  { type: 'ended' }
-//               (frame: VideoFrame or ImageBitmap, transferred)
+// Messages out: { type: 'frame', frame, received, dropped, bytes, lag }  /  { type: 'error', message, status }  /  { type: 'ended' }
+//               (frame: VideoFrame or ImageBitmap, transferred; lag: { sent, encode, queued, arrived, decoded }
+//               from AutoGlow's stamps, for the lag readout of /studio/live?debug=1, or null without them)
 
 let controller = null;
 let received = 0;       // frames read from the stream, and dropped before decoding (diagnostics)
 let dropped = 0;
+let bytesRead = 0;      // stream bytes so far (speed of the connection)
 
 function indexOf(buf, len, pattern, from) {
   outer: for (let i = from; i <= len - pattern.length; i++) {
@@ -48,6 +50,7 @@ const text = new TextDecoder();
 function mjpegReader() {
   const bytes = new Bytes();
   let waiting = null;   // newest JPEG not decoded yet
+  let waitingLag = null;
   let decoding = false;
   const decodeLoop = async () => {
     if (decoding) return;
@@ -55,12 +58,14 @@ function mjpegReader() {
     try {
       while (waiting) {
         const jpeg = waiting;
+        const lag = waitingLag;
         waiting = null;
         try {
           // Decoded the way WebGL uploads it (no alpha, no colour conversion): no conversion pass later
           const frame = await createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' }),
             { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-          self.postMessage({ type: 'frame', frame, received, dropped }, [frame]);
+          if (lag) lag.decoded = Date.now();
+          self.postMessage({ type: 'frame', frame, received, dropped, bytes: bytesRead, lag }, [frame]);
         } catch {
           // A damaged frame: skip it
         }
@@ -77,13 +82,16 @@ function mjpegReader() {
       for (;;) {
         const headEnd = indexOf(buf, bytes.len, HEADER_END, start);
         if (headEnd < 0) break;
-        const match = /content-length:\s*(\d+)/i.exec(text.decode(buf.subarray(start, headEnd)));
+        const head = text.decode(buf.subarray(start, headEnd));
+        const match = /content-length:\s*(\d+)/i.exec(head);
         if (!match) { start = headEnd + 4; continue; }
         const body = headEnd + 4;
         const size = Number(match[1]);
         if (bytes.len < body + size) break;
         if (waiting) dropped++;
         waiting = buf.slice(body, body + size);
+        const sent = /x-sent:\s*(\d+)/i.exec(head);
+        waitingLag = sent ? { sent: Number(sent[1]), encode: 0, queued: 0, arrived: Date.now(), decoded: 0 } : null;
         received++;
         start = body + size;
       }
@@ -132,7 +140,14 @@ function h264Reader(codec, fail) {
   let decoder = null;
   let needKey = true;
   let timestamp = 0;
-  const output = frame => self.postMessage({ type: 'frame', frame, received, dropped }, [frame]);
+  let stamp = null;          // AutoGlow's 'agts' box in front of the next fragment
+  const lags = new Map();    // decoder timestamp -> its stamp, until the frame comes out
+  const output = frame => {
+    const lag = lags.get(frame.timestamp) || null;
+    lags.delete(frame.timestamp);
+    if (lag) lag.decoded = Date.now();
+    self.postMessage({ type: 'frame', frame, received, dropped, bytes: bytesRead, lag }, [frame]);
+  };
 
   const configure = async () => {
     const config = { codec, description: avcC(init), hardwareAcceleration: 'prefer-hardware', optimizeForLatency: true };
@@ -164,6 +179,9 @@ function h264Reader(codec, fail) {
           joined.set(box, init.length);
           init = joined;
           if (head.type === 'moov') configure();
+        } else if (head.type === 'agts' && head.size >= 24) {
+          const v = new DataView(buf.buffer, buf.byteOffset + at + 8, 16);
+          stamp = { sent: v.getUint32(0) * 4294967296 + v.getUint32(4), encode: v.getUint32(8), queued: v.getUint32(12) };
         } else if (head.type === 'moof') {
           moof = true;
         } else if (head.type === 'mdat' && moof) {
@@ -173,11 +191,17 @@ function h264Reader(codec, fail) {
           const key = isKeyframe(data);
           // Behind (the decoder is still busy): skip to the next keyframe instead of piling up
           if (decoder && decoder.state === 'configured' && decoder.decodeQueueSize > MAX_DECODE_QUEUE) needKey = true;
+          const stamped = stamp;
+          stamp = null;
           if (!decoder || decoder.state !== 'configured' || (needKey && !key)) {
             dropped++;
           } else {
             needKey = false;
             timestamp += 33333;
+            if (stamped) {
+              lags.set(timestamp, { ...stamped, arrived: Date.now(), decoded: 0 });
+              if (lags.size > 60) lags.delete(lags.keys().next().value);
+            }
             decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp, data }));
           }
         }
@@ -186,7 +210,14 @@ function h264Reader(codec, fail) {
       // A moof whose mdat has not arrived yet stays in the buffer
       if (moof) {
         let back = 0;
-        for (let p = 0; p < at;) { const h = boxHeader(buf, p, bytes.len); if (h.type === 'moof') back = p; p += h.size; }
+        let prev = null;
+        for (let p = 0; p < at;) {
+          const h = boxHeader(buf, p, bytes.len);
+          // The stamp in front of that moof is read again with it
+          if (h.type === 'moof') back = prev && prev.type === 'agts' ? prev.at : p;
+          prev = { type: h.type, at: p };
+          p += h.size;
+        }
         at = back;
       }
       if (at) bytes.consume(at);
@@ -234,6 +265,7 @@ async function open(url, format) {
     for (;;) {
       const { value, done } = await body.read();
       if (done || ctrl.signal.aborted) break;
+      bytesRead += value.length;
       reader.push(value);
     }
   } catch {

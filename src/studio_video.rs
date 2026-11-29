@@ -21,6 +21,24 @@ const GOP: u32 = 30;
 const VIEWER_QUEUE: usize = 90;
 const CLOSE_AFTER_SECONDS: u64 = 10;
 const FRAME_TIMEOUT: f64 = 10.0;
+/// Size of the 'agts' box in front of every fragment: send time (Unix ms), encode time (ms) and,
+/// filled in per viewer, how many fragments wait behind it. The live page's lag readout
+/// (/studio/live?debug=1) reads it; MP4 readers skip unknown boxes.
+pub const STAMP_SIZE: usize = 24;
+
+pub fn unix_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn stamp_box(encode_ms: u32) -> Vec<u8> {
+    let mut b = Vec::with_capacity(STAMP_SIZE);
+    b.extend((STAMP_SIZE as u32).to_be_bytes());
+    b.extend(b"agts");
+    b.extend(unix_ms().to_be_bytes());
+    b.extend(encode_ms.to_be_bytes());
+    b.extend(0u32.to_be_bytes());
+    b
+}
 
 /// ffmpeg with the VAAPI H.264 encoder and a render node to run it on (checked once)
 pub fn encoder_available() -> bool {
@@ -170,12 +188,22 @@ impl H264Camera {
             let stderr = child.stderr.take().unwrap();
             let delay = self.delay;
             let s2 = Arc::clone(&s);
+            // When each frame went into the encoder (one fragment comes out per frame: no B-frames)
+            let fed: Arc<Mutex<std::collections::VecDeque<std::time::Instant>>> = Arc::default();
+            let fed2 = Arc::clone(&fed);
             let feeder = tokio::spawn(async move {
                 let mut seq = if s2.has_frame() { s2.seq().saturating_sub(1) } else { 0 };
                 loop {
                     let got = if delay > 0.0 { s2.delayed_frame(seq, delay, FRAME_TIMEOUT).await } else { s2.next_frame(seq, FRAME_TIMEOUT).await };
                     let Some((q, f)) = got else { break };
                     seq = q;
+                    {
+                        let mut d = fed2.lock().unwrap();
+                        if d.len() > 120 {
+                            d.pop_front();
+                        }
+                        d.push_back(std::time::Instant::now());
+                    }
                     if stdin.write_all(&f).await.is_err() || stdin.flush().await.is_err() {
                         break;
                     }
@@ -191,7 +219,7 @@ impl H264Camera {
                 }
                 last
             });
-            self.read(stdout).await;
+            self.read(stdout, &fed).await;
             feeder.abort();
             let _ = child.kill().await;
             let e = err_task.await.unwrap_or_default();
@@ -216,7 +244,7 @@ impl H264Camera {
     }
 
     /// Split ffmpeg's MP4 into the init segment and one fragment (moof + mdat) per frame
-    async fn read(&self, mut out: tokio::process::ChildStdout) {
+    async fn read(&self, mut out: tokio::process::ChildStdout, fed: &Mutex<std::collections::VecDeque<std::time::Instant>>) {
         let mut init = Vec::new();
         let mut moof: Vec<u8> = Vec::new();
         loop {
@@ -256,7 +284,9 @@ impl H264Camera {
                 }
                 b"mdat" if !moof.is_empty() => {
                     let key = is_keyframe(&body);
-                    let mut frag = std::mem::take(&mut moof);
+                    let encode_ms = fed.lock().unwrap().pop_front().map_or(0, |t| t.elapsed().as_millis().min(u32::MAX as u128) as u32);
+                    let mut frag = stamp_box(encode_ms);
+                    frag.extend(std::mem::take(&mut moof));
                     frag.extend(box_);
                     frag.extend(body);
                     self.publish(frag, key);

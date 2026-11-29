@@ -9,7 +9,7 @@
 export const MEDIA_SELECTOR = ':scope > img, :scope > video, :scope > canvas.cam-live';
 
 // The worker is built for old TV browsers too (build-tv.sh)
-const workerUrl = '/studio/js/camera-worker.bundle.js';
+const workerUrl = '/studio/js/camera-worker.bundle.js?v=2';
 
 // Frames are VideoFrames (H.264) or ImageBitmaps (MJPEG)
 const frameW = f => f.displayWidth ?? f.width;
@@ -24,6 +24,8 @@ const FIRST_FRAME_MS = 15000;
 export const h264Supported = () => typeof VideoDecoder !== 'undefined';
 
 export function createLiveCamera(url, { format = 'mjpeg', onError, onEnded } = {}) {
+  // The lag readout (?debug=1, lagmeter.js) reads these: frames shown with their stamps, bytes read
+  const lag = { format, samples: [], bytes: 0, dropped: 0 };
   const canvas = document.createElement('canvas');
   canvas.className = 'cam-live';
   canvas.width = 16;
@@ -31,6 +33,7 @@ export function createLiveCamera(url, { format = 'mjpeg', onError, onEnded } = {
   const g = canvas.getContext('2d', { alpha: false, desynchronized: true });
   let bitmap = null;     // frame on screen (kept: the straighten and fill read it)
   let pending = null;    // newest frame not on screen yet
+  let pendingLag = null;
   let raf = 0;
   let closed = false;
   let seq = 0;
@@ -43,7 +46,8 @@ export function createLiveCamera(url, { format = 'mjpeg', onError, onEnded } = {
     complete: { get: () => !!bitmap },
     frameSeq: { get: () => seq },
     bitmap: { get: () => bitmap },
-    stats: { get: () => ({ ...stats, shown: seq }) }
+    stats: { get: () => ({ ...stats, shown: seq }) },
+    lag: { get: () => lag }
   });
 
   const present = () => {
@@ -51,6 +55,12 @@ export function createLiveCamera(url, { format = 'mjpeg', onError, onEnded } = {
     if (closed || !pending) return;
     const next = pending;
     pending = null;
+    if (pendingLag) {
+      pendingLag.shown = Date.now();
+      lag.samples.push(pendingLag);
+      if (lag.samples.length > 300) lag.samples.shift();
+      pendingLag = null;
+    }
     const resized = !bitmap || frameW(bitmap) !== frameW(next) || frameH(bitmap) !== frameH(next);
     if (bitmap) bitmap.close();
     bitmap = next;
@@ -94,6 +104,9 @@ export function createLiveCamera(url, { format = 'mjpeg', onError, onEnded } = {
       stats.decoded++;
       if (pending) pending.close();
       pending = data.frame;
+      pendingLag = data.lag || null;
+      lag.bytes = data.bytes || 0;
+      lag.dropped = data.dropped;
       if (!raf) raf = requestAnimationFrame(present);
     } else if (data.type === 'error') {
       clearInterval(watchdog);
