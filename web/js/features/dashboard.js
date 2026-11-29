@@ -56,6 +56,8 @@ const TICKER_ITEMS = [
 ];
 const SPEEDS = [{ value: 'slow', label: '›', title: 'Slow' }, { value: 'normal', label: '››', title: 'Normal' }, { value: 'fast', label: '›››', title: 'Fast' }];
 // "On all TVs now": the rotation or one scene held on every TV
+// Idle mode: minutes without an open tournament before the TVs show Club Stats (0 = never)
+const IDLE_MINUTES = [0, 1, 2, 5, 10, 15, 30];
 const HOLDS = [
   { value: '', icon: 'refresh', title: 'Rotation: the TVs run by themselves' },
   { value: 'boards', icon: 'target', title: 'Hold the boards on every TV' },
@@ -262,7 +264,10 @@ function screenTab() {
       tile('Boards', 'boards', 'target', 'Boards with live scores', true),
       tile('Up next', 'upnext', 'next', 'The next matches', true),
       tile('Clock', 'clock', 'clock'),
-      tile('Photos', 'photos', 'image', 'Player photos from the club players; initials when a player has none')))
+      tile('Photos', 'photos', 'image', 'Player photos from the club players; initials when a player has none'))),
+    section('Club Stats when idle', h('div', { class: 'stu-row dsh-idle', title: 'With no tournament open for this long, the TVs show Club Stats and come back when one opens' },
+      icon('bars', 18),
+      segmented(IDLE_MINUTES.map(m => ({ value: String(m), label: m ? `${m} min` : 'Off' })), String(S.idle_minutes || 0), v => change({ idle_minutes: Number(v) }), 'Club Stats when idle')))
   ];
 }
 

@@ -1,5 +1,5 @@
-// AutoGlow 2 - Event presets on the Studio, Dashboard and Overlay pages: one saved setup per event (names,
-// logo, looks, texts, TV screens, the boards' overlay) for all three together. The active preset is the live settings: edits go
+// AutoGlow 2 - Event presets on the Studio, Dashboard, Overlay and Club Stats pages: one saved setup per event (names,
+// logo, looks, texts, TV screens, the boards' overlay) for all four together. The active preset is the live settings: edits go
 // into it by themselves, and switching keeps them there before putting another one live
 // (src/event_presets.rs, /api/presets). Cameras and players stay with the PC.
 
@@ -29,7 +29,7 @@ let data = null;   // { active, presets } as the server last sent it
 export function presetBar({ beforeSwitch = async () => {}, afterSwitch = async () => {}, suggestName = () => '' } = {}) {
   let tv = h('span');
   const name = h('span', { class: 'evp-name' });
-  const btn = h('button', { type: 'button', class: 'stu-btn evp-btn', 'data-pop': '', title: 'Event presets: Studio, Dashboard and Overlay together' },
+  const btn = h('button', { type: 'button', class: 'stu-btn evp-btn', 'data-pop': '', title: 'Event presets: Studio, Dashboard, Overlay and Club Stats together' },
     tv, name, icon('chevron', 14));
   const active = () => data?.presets.find(p => p.id === data.active);
 

@@ -11,6 +11,7 @@
 
 pub mod coach;
 pub mod demo;
+pub mod showcase;
 pub mod stats;
 #[cfg(test)]
 mod tests;
@@ -836,6 +837,13 @@ impl Club {
         let mut v = stats::leaderboards(&g.games, &members_of(&roster), period_start(period));
         v["period"] = json!(period);
         v
+    }
+
+    /// Everything Club Stats (/club/live) shows
+    pub fn showcase(&self, q: &showcase::Query) -> Value {
+        let roster = self.roster();
+        let g = self.lock();
+        showcase::build(&g.games, &members_of(&roster), q, chrono::Utc::now().timestamp())
     }
 
     pub fn unassigned(&self) -> Value {

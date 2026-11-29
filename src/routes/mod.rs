@@ -28,6 +28,7 @@ mod power;
 mod preset_routes;
 mod studio_routes;
 mod club_routes;
+mod club_screen_routes;
 mod join_routes;
 mod tournament_routes;
 mod wled_routes;
@@ -90,7 +91,7 @@ pub fn parse_multipart(req: &Req) -> Vec<Part> {
 /// Every page of the single-page app. The first group is canonical; the rest are older links that
 /// web/js/core/router.js redirects to their canonical page.
 pub const SPA_PATHS: &[&str] = &[
-    "/", "/hub", "/setup", "/setup/controllers", "/setup/connection", "/lighting", "/lighting/matrix", "/lighting/flow", "/studio", "/dashboard", "/overlay", "/players", "/studio/broadcast",
+    "/", "/hub", "/setup", "/setup/controllers", "/setup/connection", "/lighting", "/lighting/matrix", "/lighting/flow", "/studio", "/dashboard", "/club-stats", "/overlay", "/players", "/studio/broadcast",
     "/studio/match", "/studio/players", "/studio/cameras", "/classic", "/power", "/settings", "/index.html", "/home", "/devices", "/wled-devices",
     "/autodarts", "/autodarts-account", "/matrix", "/event-matrix", "/simulator", "/led-simulator", "/power-timers", "/idle", "/idle-mode", "/updates",
     "/updates-backups", "/backups",
@@ -119,6 +120,8 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
     r = r.route("/overlay/preview", get(move || no_store_file(ovp.clone())));
     let tv = web_dir.join("studio").join("tournament.html");
     r = r.route("/tournament/live", get(move || no_store_file(tv.clone())));
+    let club_tv = web_dir.join("studio").join("club.html");
+    r = r.route("/club/live", get(move || no_store_file(club_tv.clone())));
     let js_dir = web_dir.join("studio").join("js");
     r = r.route(
         "/studio/js/{name}",
@@ -214,6 +217,10 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
         .route("/api/dashboard/logo", post(dashboard_routes::logo_upload))
         .route("/api/dashboard/logo/{name}", get(dashboard_routes::logo))
         .route("/api/dashboard/hold", post(dashboard_routes::hold))
+        .route("/api/club-screen", get(club_screen_routes::get).post(club_screen_routes::post))
+        .route("/api/club-screen/logo", post(club_screen_routes::logo_upload))
+        .route("/api/club-screen/logo/{name}", get(club_screen_routes::logo))
+        .route("/api/club-screen/hold", post(club_screen_routes::hold))
         .route("/api/overlay", get(overlay_routes::get).post(overlay_routes::post))
         .route("/api/look", get(studio_routes::get_look).post(studio_routes::post_look))
         .route("/api/tournament/overlay-logo", get(tournament_routes::overlay_logo))
@@ -263,6 +270,7 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
         .route("/api/club/coach", get(club_routes::coach))
         .route("/api/club/game", get(club_routes::game))
         .route("/api/club/leaderboards", get(club_routes::leaderboards))
+        .route("/api/club/showcase", get(club_routes::showcase))
         .route("/api/club/unassigned", get(club_routes::unassigned))
         .route("/api/club/assign", post(club_routes::assign))
         .route("/api/club/ignore", post(club_routes::ignore))

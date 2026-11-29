@@ -62,6 +62,13 @@ pub async fn leaderboards(State(s): State<S>, req: Req) -> ApiResult {
     view(&s, format!("leaderboards?period={}", period), move || Ok(club.leaderboards(&period))).await
 }
 
+/// Club Stats' numbers; the TV sends the settings that change them
+pub async fn showcase(State(s): State<S>, req: Req) -> ApiResult {
+    let q = crate::club::showcase::Query::from(|k| req.q_or(k, "").to_string());
+    let club = Arc::clone(&s.club);
+    view(&s, format!("showcase?{}", q.to_query()), move || Ok(club.showcase(&q))).await
+}
+
 pub async fn unassigned(State(s): State<S>) -> ApiResult {
     let club = Arc::clone(&s.club);
     view(&s, "unassigned".into(), move || Ok(club.unassigned())).await

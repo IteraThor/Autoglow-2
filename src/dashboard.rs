@@ -1,7 +1,8 @@
 //! The Local Tournament dashboard on the TVs (/tournament/live): what the TVs show and how it looks,
 //! kept in studio/dashboard.json next to the Studio's settings, an optional event logo, and "on all
 //! TVs now": a scene every TV holds until the dashboard is set back to its rotation. Also the
-//! highlights ticker (what it shows, how fast, own messages), the text size and calm animations.
+//! highlights ticker (what it shows, how fast, own messages), the text size and calm animations, and
+//! the idle mode: with no tournament for idle_minutes, the TVs switch to Club Stats (/club/live).
 
 use crate::py::*;
 use crate::storage::project_root;
@@ -21,6 +22,8 @@ pub const HOLDS: [&str; 6] = ["", "boards", "bracket", "tables", "results", "lea
 pub const TICKER_ITEMS: [&str; 5] = ["t180", "averages", "results", "upsets", "next"];
 pub const TICKER_SPEEDS: [&str; 3] = ["slow", "normal", "fast"];
 pub const TEXT_SIZES: [&str; 2] = ["normal", "large"];
+/// Idle mode: minutes without a tournament before the TVs show Club Stats (0 = off)
+pub const IDLE_MINUTES: [i64; 7] = [0, 1, 2, 5, 10, 15, 30];
 const MAX_TITLE: usize = 60;
 const MAX_SUBTITLE: usize = 80;
 /// The ticker's own messages, one per line
@@ -115,6 +118,7 @@ pub fn clean(v: Option<&Value>) -> Obj {
         "ticker_text" => ticker_text,
         "text" => pick(o, "text", &TEXT_SIZES, "normal"),
         "calm" => get_bool(o, "calm", false),
+        "idle_minutes" => Some(safe_int(o.get("idle_minutes"), 0)).filter(|m| IDLE_MINUTES.contains(m)).unwrap_or(0),
     }
 }
 
@@ -214,6 +218,13 @@ mod tests {
         assert_eq!(c["calm"], true);
         assert_eq!(c["ticker_items"], json!({"t180": false, "averages": true, "results": true, "upsets": true, "next": true}));
         assert_eq!(c["ticker_text"], "Bar open till 2\nNext: doubles night");
+    }
+
+    #[test]
+    fn clean_idle_minutes() {
+        assert_eq!(clean(None)["idle_minutes"], 0);
+        assert_eq!(clean(Some(&json!({"idle_minutes": 5})))["idle_minutes"], 5);
+        assert_eq!(clean(Some(&json!({"idle_minutes": 7})))["idle_minutes"], 0);
     }
 
     #[test]

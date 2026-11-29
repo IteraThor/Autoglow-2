@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="arena">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AutoGlow Club Stats</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2711%27 fill=%27none%27 stroke=%27%2314b8a6%27 stroke-width=%273%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%274%27 fill=%27%2314b8a6%27/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- The same fonts as the tournament TV (web/studio/tournament.html): one per look -->
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700&family=Inter+Tight:wght@300;400;500&family=DM+Serif+Display:ital@0;1&family=Libre+Franklin:wght@600;700&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=Archivo+Black&family=Space+Grotesk:wght@500;700&family=Outfit:wght@500;600;700&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="/studio/club.css?v=1">
+  <script>
+    window.addEventListener('error', function (e) { window.__err = e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''); });
+  </script>
+</head>
+<body>
+  <!-- The screen is 192 x 108 rem; club.js sets the rem to the window, so it is drawn at the TV's own resolution -->
+  <div class="stage" id="stage">
+    <div class="fx" aria-hidden="true"><i></i><i></i></div>
+    <header class="hd" id="hd"></header>
+    <main class="sc" id="sc"></main>
+    <footer class="ft"><div class="ft-bar"><i id="bar"></i></div><div class="ft-dots" id="dots"></div></footer>
+    <div class="tk" id="tk" hidden></div>
+    <div class="wipe" id="wipe" hidden aria-hidden="true"><b></b></div>
+    <div class="offline" id="offline" hidden>Reconnecting…</div>
+  </div>
+  <div class="hint" id="hint">Double-click for fullscreen</div>
+  <!-- One plain script built for old TV browsers (Chrome 56+); build-tv.sh makes it from js/club.js -->
+  <script src="/studio/js/club.bundle.js?v=1"></script>
+  <script>
+    // If the page is still empty after a while, say why on the screen instead of a blank background
+    setTimeout(function () {
+      var sc = document.getElementById('sc');
+      if (sc && !sc.firstChild) {
+        var v = /Chrom(?:e|ium)\/(\d+)/.exec(navigator.userAgent);
+        sc.innerHTML = '<div style="padding:4em 6em;font:600 3vw sans-serif;color:#fff;text-transform:none">Club Stats did not start on this TV.<br><small style="font-size:1.6vw;opacity:.8">Browser: Chrome ' + (v ? v[1] : '?') + ' · script started: ' + (window.__started ? 'yes' : 'no') + ' · ' + (window.__err || 'no error reported') + '</small></div>';
+      }
+    }, 15000);
+  </script>
+</body>
+</html>

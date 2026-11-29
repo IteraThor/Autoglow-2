@@ -26,7 +26,7 @@ const screen = $('screen');
 const DEFAULTS = {
   layout: 'overview', theme: 'autodarts', accent: '', photos: true, clock: true, boards: true, upnext: true, safe: 0, title: '', subtitle: '', logo: '',
   scenes: [{ id: 'bracket', secs: 14, on: true }, { id: 'tables', secs: 14, on: true }, { id: 'results', secs: 10, on: true }, { id: 'leaders', secs: 10, on: true }],
-  ticker: true, ticker_speed: 'normal', ticker_items: {}, ticker_text: '', text: 'normal', calm: false
+  ticker: true, ticker_speed: 'normal', ticker_items: {}, ticker_text: '', text: 'normal', calm: false, idle_minutes: 0
 };
 const LAYOUTS = ['overview', 'boards', 'wall', 'single'];
 const THEMES = ['autodarts', 'arena', 'mono', 'gazette', 'blueprint', 'pop', 'worldcup'];
@@ -187,9 +187,22 @@ function scene(M, kind) {
   swap(body, fill);
 }
 
+// Idle mode: with no tournament open (none, or a finished one) for cfg.idle_minutes, the TV shows Club
+// Stats (/club/live), which comes back here as soon as a tournament opens. Not in the Dashboard's preview.
+let idleSince = 0;
+function idleFallback(kind) {
+  if (preview || !(cfg.idle_minutes > 0) || (kind !== 'none' && kind !== 'end')) {
+    idleSince = 0;
+    return;
+  }
+  if (!idleSince) idleSince = Date.now();
+  else if (Date.now() - idleSince >= cfg.idle_minutes * 60000) location.href = `/club/live?from=tournament&back=${encodeURIComponent(location.search)}`;
+}
+
 function render() {
   const M = derive(data, roster);
   const kind = !M ? 'none' : M.lobby ? 'lobby' : M.finished ? 'end' : 'run';
+  idleFallback(kind);
   const key = `${kind}|${layoutNow()}|${cfg.theme}|${cfg.boards}|${cfg.upnext}`;
   if (key !== mounted) {
     mounted = key;

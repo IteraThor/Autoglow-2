@@ -1,16 +1,17 @@
-//! The look (theme and accent colour) of the Studio, the Dashboard and the Overlay. With look_sync on
-//! (the Studio setting, on by default) all three use the Studio's theme and accent, so a change on any
-//! of the pages changes all three. With it off each page keeps its own: the Studio its theme and
-//! accent, the Dashboard its theme and accent (studio/dashboard.json), the Overlay its look and accent
-//! (studio/overlay.json). /api/look reads and changes it for any page; web/js/features/studio-parts.js
-//! lookPicker is the same picker with the switch on all three pages.
+//! The look (theme and accent colour) of the Studio, the Dashboard, the Overlay and Club Stats. With
+//! look_sync on (the Studio setting, on by default) all of them use the Studio's theme and accent, so a
+//! change on any of the pages changes all. With it off each page keeps its own: the Studio its theme
+//! and accent, the Dashboard its theme and accent (studio/dashboard.json), the Overlay its look and
+//! accent (studio/overlay.json), Club Stats its theme and accent (studio/club_screen.json). /api/look
+//! reads and changes it for any page; web/js/features/studio-parts.js lookPicker is the same picker
+//! with the switch on every page.
 
 use crate::dashboard::Dashboard;
 use crate::py::*;
 use crate::studio::{Studio, THEMES};
 use serde_json::{json, Value};
 
-pub const PAGES: [&str; 3] = ["studio", "dashboard", "overlay"];
+pub const PAGES: [&str; 4] = ["studio", "dashboard", "overlay", "club"];
 
 fn studio_look(st: &Obj) -> (String, String) {
     (get_str(st, "theme", "autodarts"), get_str(st, "accent", ""))
@@ -21,6 +22,10 @@ fn own(page: &str, st: &Obj, dash: &Obj, ov: &Obj) -> (String, String) {
     match page {
         "dashboard" => (get_str(dash, "theme", "arena"), get_str(dash, "accent", "")),
         "overlay" => (get_str(ov, "look", "autodarts"), get_str(ov, "accent", "")),
+        "club" => {
+            let c = crate::club_screen::load();
+            (get_str(&c, "theme", "arena"), get_str(&c, "accent", ""))
+        }
         _ => studio_look(st),
     }
 }
@@ -80,7 +85,8 @@ pub fn set(studio: &Studio, dash: &Dashboard, body: &Obj) -> Result<Value, Strin
         if was {
             let (t, a) = studio_look(&st);
             dash.save(&crate::obj! {"theme" => t.clone(), "accent" => a.clone()})?;
-            crate::overlay::save(&crate::obj! {"look" => t, "accent" => a})?;
+            crate::overlay::save(&crate::obj! {"look" => t.clone(), "accent" => a.clone()})?;
+            crate::club_screen::save(&crate::obj! {"theme" => t, "accent" => a})?;
         }
         match page.as_str() {
             "dashboard" => {
@@ -88,6 +94,9 @@ pub fn set(studio: &Studio, dash: &Dashboard, body: &Obj) -> Result<Value, Strin
             }
             "overlay" => {
                 crate::overlay::save(&crate::obj! {"look" => theme, "accent" => accent})?;
+            }
+            "club" => {
+                crate::club_screen::save(&crate::obj! {"theme" => theme, "accent" => accent})?;
             }
             _ => {
                 studio.save_settings(&crate::obj! {"theme" => theme, "accent" => shared_accent})?;

@@ -602,9 +602,14 @@ pub const RATING_PROVISIONAL: usize = 5;
 /// A club rating (Elo) for every player from the match results, oldest game first.
 /// Key: member id, or name:NAME for players who aren't members. Value: (rating, games).
 pub fn ratings(games: &[Game], members: &BTreeMap<String, String>) -> BTreeMap<String, (f64, usize)> {
+    ratings_until(games, members, i64::MAX)
+}
+
+/// The ratings as they stood before `until` (games from then on not counted)
+pub fn ratings_until(games: &[Game], members: &BTreeMap<String, String>, until: i64) -> BTreeMap<String, (f64, usize)> {
     let mut r: BTreeMap<String, (f64, usize)> = BTreeMap::new();
     let key = |p: &super::stats::GamePlayer| if !p.member.is_empty() && members.contains_key(&p.member) { p.member.clone() } else { format!("name:{}", p.name.to_uppercase()) };
-    let mut list: Vec<&Game> = games.iter().filter(|g| g.is_x01() && !g.has_bot() && g.players.len() >= 2).collect();
+    let mut list: Vec<&Game> = games.iter().filter(|g| g.at < until && g.is_x01() && !g.has_bot() && g.players.len() >= 2).collect();
     list.sort_by_key(|g| g.at);
     for g in list {
         let Some(w) = g.players.iter().position(|p| p.won) else { continue };

@@ -786,7 +786,8 @@
     ticker_items: {},
     ticker_text: "",
     text: "normal",
-    calm: false
+    calm: false,
+    idle_minutes: 0
   };
   var LAYOUTS = ["overview", "boards", "wall", "single"];
   var THEMES = ["autodarts", "arena", "mono", "gazette", "blueprint", "pop", "worldcup"];
@@ -927,9 +928,19 @@
     body.dataset.scene = sc.kind;
     swap(body, fill);
   }
+  var idleSince = 0;
+  function idleFallback(kind) {
+    if (preview || !(cfg.idle_minutes > 0) || kind !== "none" && kind !== "end") {
+      idleSince = 0;
+      return;
+    }
+    if (!idleSince) idleSince = Date.now();
+    else if (Date.now() - idleSince >= cfg.idle_minutes * 6e4) location.href = `/club/live?from=tournament&back=${encodeURIComponent(location.search)}`;
+  }
   function render() {
     const M = derive(data, roster);
     const kind = !M ? "none" : M.lobby ? "lobby" : M.finished ? "end" : "run";
+    idleFallback(kind);
     const key = `${kind}|${layoutNow()}|${cfg.theme}|${cfg.boards}|${cfg.upnext}`;
     if (key !== mounted) {
       mounted = key;

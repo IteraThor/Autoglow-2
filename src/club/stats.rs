@@ -238,7 +238,7 @@ impl Game {
     pub fn has_bot(&self) -> bool {
         self.players.iter().any(|p| p.bot)
     }
-    fn counts(&self) -> bool {
+    pub fn counts(&self) -> bool {
         self.is_x01() && !self.has_bot()
     }
 }
@@ -547,24 +547,25 @@ pub fn member_stats(games: &[Game], member: &str, members: &BTreeMap<String, Str
     json!({"totals": tot.json(), "form": form, "recent": recent, "head_to_head": h2h, "boards": boards})
 }
 
-/// One table per stat, best first. Averages need MIN_GAMES games; counts and records don't.
-pub fn leaderboards(games: &[Game], members: &BTreeMap<String, String>, from: i64) -> Value {
+/// Every member's numbers over the games in [from, to): the totals of the counting games (members
+/// without one are left out), the club rating (all-time, once it is no longer provisional) and the
+/// dart numbers of every game in the period (bot games too)
+pub fn period_rows(games: &[Game], members: &BTreeMap<String, String>, from: i64, to: i64) -> Vec<(String, Value)> {
+    let within = |g: &&Game| g.at >= from && g.at < to;
     let mut t: BTreeMap<String, Totals> = BTreeMap::new();
-    for g in games.iter().filter(|g| g.counts() && g.at >= from) {
+    for g in games.iter().filter(|g| g.counts()).filter(within) {
         for p in g.players.iter().filter(|p| members.contains_key(&p.member) && p.darts > 0) {
             t.entry(p.member.clone()).or_default().add(g, p);
         }
     }
-    // Ratings are all-time; the dart numbers come from every game in the period (bot games too)
     let ratings = super::coach::ratings(games, members);
     let mut accs: BTreeMap<String, super::coach::Acc> = BTreeMap::new();
-    for g in games.iter().filter(|g| g.at >= from) {
+    for g in games.iter().filter(within) {
         for (i, p) in g.players.iter().enumerate().filter(|(_, p)| members.contains_key(&p.member)) {
             accs.entry(p.member.clone()).or_default().add_game(g, i);
         }
     }
-    let rows: Vec<(String, Value)> = t
-        .iter()
+    t.iter()
         .map(|(k, v)| {
             let mut j = v.json();
             let rating = ratings.get(k).filter(|(_, n)| *n >= super::coach::RATING_PROVISIONAL);
@@ -575,7 +576,12 @@ pub fn leaderboards(games: &[Game], members: &BTreeMap<String, String>, from: i6
             j["double_pct"] = json!(a.and_then(|a| a.double_pct()));
             (k.clone(), j)
         })
-        .collect();
+        .collect()
+}
+
+/// One table per stat, best first. Averages need MIN_GAMES games; counts and records don't.
+pub fn leaderboards(games: &[Game], members: &BTreeMap<String, String>, from: i64) -> Value {
+    let rows = period_rows(games, members, from, i64::MAX);
     let table = |key: &str, min_games: usize, lower_better: bool| -> Value {
         let mut r: Vec<(&String, f64, usize)> = rows
             .iter()

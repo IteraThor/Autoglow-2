@@ -37,8 +37,8 @@ export function switchRow(label, key, onToggle = null) {
 }
 
 // --- Look: theme swatches and accent colours --------------------------------------------------------
-// The same picker on the Studio, Dashboard and Overlay pages (/api/look, src/look.rs). The switch on top:
-// the same look on all three (a change here changes the other two), or this page's own. onPick gets
+// The same picker on the Studio, Dashboard, Overlay and Club Stats pages (/api/look, src/look.rs). The
+// switch on top: the same look on all four (a change here changes the others), or this page's own. onPick gets
 // every page's look after a change, for the page's own preview.
 const ACCENTS = ['#1fa34a', '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#eab308'];
 let lookState = null;   // { sync, studio: {theme, accent}, dashboard: {…}, overlay: {…} } as the server has it
@@ -81,8 +81,8 @@ export function lookPicker({ page = 'studio', onPick = null } = {}) {
       return b;
     }), h('label', { class: `stu-accent stu-accent-custom${mine.accent && !ACCENTS.includes(mine.accent.toLowerCase()) ? ' is-on' : ''}`, title: 'Own colour' }, custom));
     root.replaceChildren(
-      h('label', { class: 'stu-switch-row', title: 'On: a change here changes the Studio, the Dashboard and the Overlay. Off: each page keeps its own look.' },
-        sw, 'Same look on Studio, Dashboard and Overlay'),
+      h('label', { class: 'stu-switch-row', title: 'On: a change here changes the Studio, the Dashboard, the Overlay and Club Stats. Off: each page keeps its own look.' },
+        sw, 'Same look on Studio, Dashboard, Overlay and Club Stats'),
       section('Look', grid), section('Accent colour', accents));
   };
   render();

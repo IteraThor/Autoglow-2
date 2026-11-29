@@ -23,6 +23,8 @@ export const VIEWS = [
   { id: 'studio', label: 'Studio', path: '/studio', pane: 'tab-studio' },
   // The Local Tournament TVs: presets, scenes, look (web/js/features/dashboard.js)
   { id: 'dashboard', label: 'Dashboard', path: '/dashboard', pane: 'tab-dashboard' },
+  // The club's numbers on the TVs while nothing else is going on (web/js/features/club-stats.js)
+  { id: 'club-stats', label: 'Club Stats', path: '/club-stats', pane: 'tab-clubstats' },
   // The Local Tournament match screen on the boards: look and parts (web/js/features/overlay.js)
   { id: 'overlay', label: 'Overlay', path: '/overlay', pane: 'tab-overlay' },
   // The club roster: members with pictures and profiles (web/js/features/players.js)

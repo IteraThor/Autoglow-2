@@ -41,6 +41,7 @@ mod studio_camera;
 mod studio_darts;
 mod studio_video;
 mod club;
+mod club_screen;
 mod tournament;
 mod wled;
 mod wled_layout;

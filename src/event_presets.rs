@@ -1,9 +1,10 @@
 //! Event presets: one saved setup per event (Friday League, Club Championship …) for the Studio
-//! broadcast, the Local Tournament dashboard and the boards' overlay together: names, logo, looks, texts, TV screens and
-//! ticker. Kept in studio/presets.json. The active preset is the live settings themselves: edits go
+//! broadcast, the Local Tournament dashboard, the boards' overlay and Club Stats together: names, logo, looks, texts,
+//! TV screens and ticker. Kept in studio/presets.json. The active preset is the live settings themselves: edits go
 //! there, and the live settings are copied into it before switching away, so nothing is lost.
 //! Cameras, players and camera settings stay with the PC.
 
+use crate::club_screen;
 use crate::dashboard::{self, Dashboard};
 use crate::overlay;
 use crate::py::*;
@@ -69,6 +70,10 @@ pub fn clean_store(raw: Option<&Value>) -> Option<Obj> {
         if p.get("overlay").is_some_and(Value::is_object) {
             preset["overlay"] = Value::Object(overlay::preset_part(p.get("overlay")));
         }
+        // Likewise Club Stats: presets from before it have none and leave it as it is
+        if p.get("club").is_some_and(Value::is_object) {
+            preset["club"] = Value::Object(club_screen::preset_part(p.get("club")));
+        }
         presets.push(preset);
     }
     if presets.is_empty() {
@@ -97,6 +102,20 @@ pub fn logos_in_use(store: Option<&Obj>, live_dashboard: &Obj) -> HashSet<String
 /// The logos the stored presets use; the dashboard keeps these when its own logo changes
 pub fn stored_logos() -> HashSet<String> {
     logos_in_use(read().as_ref(), &Obj::new())
+}
+
+/// Club Stats' own logos the stored presets use; Club Stats keeps these when its logo changes
+pub fn stored_club_logos() -> HashSet<String> {
+    let mut out: HashSet<String> = HashSet::new();
+    if let Some(s) = read() {
+        for p in arr(s.get("presets")) {
+            if let Some(l) = p["club"]["logo"].as_str() {
+                out.insert(l.to_string());
+            }
+        }
+    }
+    out.remove("");
+    out
 }
 
 fn read() -> Option<Obj> {
@@ -142,8 +161,13 @@ impl EventPresets {
     }
 
     /// The live settings as a preset's parts
-    fn live(studio: &Studio, dash: &Dashboard) -> (Obj, Obj, Obj) {
-        (studio_part(Some(&Value::Object(studio.load_settings()))), dash.load(), overlay::preset_part(Some(&Value::Object(overlay::load()))))
+    fn live(studio: &Studio, dash: &Dashboard) -> (Obj, Obj, Obj, Obj) {
+        (
+            studio_part(Some(&Value::Object(studio.load_settings()))),
+            dash.load(),
+            overlay::preset_part(Some(&Value::Object(overlay::load()))),
+            club_screen::preset_part(Some(&Value::Object(club_screen::load()))),
+        )
     }
 
     /// The stored presets; the first time a "Standard" one made from the live settings
@@ -151,21 +175,22 @@ impl EventPresets {
         if let Some(s) = read() {
             return Ok(s);
         }
-        let (st, da, ov) = Self::live(studio, dash);
-        let store = crate::obj! {"active" => "p-first", "presets" => vec![json!({"id": "p-first", "name": FIRST_NAME, "studio": st, "dashboard": da, "overlay": ov})]};
+        let (st, da, ov, cl) = Self::live(studio, dash);
+        let store = crate::obj! {"active" => "p-first", "presets" => vec![json!({"id": "p-first", "name": FIRST_NAME, "studio": st, "dashboard": da, "overlay": ov, "club": cl})]};
         write(&store)?;
         Ok(store)
     }
 
     /// Copy the live settings into the active preset; returns the logo it held before
     fn capture(store: &mut Obj, studio: &Studio, dash: &Dashboard) -> String {
-        let (st, da, ov) = Self::live(studio, dash);
+        let (st, da, ov, cl) = Self::live(studio, dash);
         let active = get_str(store, "active", "");
         let Some(p) = find(store, &active) else { return String::new() };
         let old_logo = p["dashboard"]["logo"].as_str().unwrap_or("").to_string();
         p["studio"] = Value::Object(st);
         p["dashboard"] = Value::Object(da);
         p["overlay"] = Value::Object(ov);
+        p["club"] = Value::Object(cl);
         old_logo
     }
 
@@ -186,18 +211,22 @@ impl EventPresets {
         if let Some(ov) = preset.get("overlay").and_then(Value::as_object) {
             overlay::save(ov)?;
         }
+        if let Some(cl) = preset.get("club").and_then(Value::as_object) {
+            club_screen::save(cl)?;
+        }
         Ok(())
     }
 
     /// The presets for the page; the active one shows the live settings
     fn view(store: &Obj, studio: &Studio, dash: &Dashboard) -> Value {
         let mut out = store.clone();
-        let (st, da, ov) = Self::live(studio, dash);
+        let (st, da, ov, cl) = Self::live(studio, dash);
         let active = get_str(store, "active", "");
         if let Some(p) = find(&mut out, &active) {
             p["studio"] = Value::Object(st);
             p["dashboard"] = Value::Object(da);
             p["overlay"] = Value::Object(ov);
+            p["club"] = Value::Object(cl);
         }
         out.insert("status".into(), json!("ok"));
         Value::Object(out)
@@ -224,9 +253,9 @@ impl EventPresets {
             return Err(PresetError::Invalid(format!("There is already a preset called {}", name)));
         }
         let old_logo = Self::capture(&mut store, studio, dash);
-        let (st, da, ov) = Self::live(studio, dash);
+        let (st, da, ov, cl) = Self::live(studio, dash);
         let id = new_id(&store);
-        presets_mut(&mut store).push(json!({"id": id, "name": name, "studio": st, "dashboard": da, "overlay": ov}));
+        presets_mut(&mut store).push(json!({"id": id, "name": name, "studio": st, "dashboard": da, "overlay": ov, "club": cl}));
         store.insert("active".into(), json!(id));
         write(&store)?;
         Self::prune(&store, dash, &[old_logo]);
@@ -276,6 +305,7 @@ impl EventPresets {
         }
         presets_mut(&mut store).retain(|p| p["id"] != id);
         let mut candidates = vec![py_str(&gone["dashboard"]["logo"])];
+        let gone_club_logo = gone["club"]["logo"].as_str().unwrap_or("").to_string();
         if get_str(&store, "active", "") == id {
             let next = store["presets"][0].clone();
             candidates.push(get_str(&dash.load(), "logo", ""));
@@ -286,6 +316,7 @@ impl EventPresets {
             write(&store)?;
         }
         Self::prune(&store, dash, &candidates);
+        club_screen::prune(&[gone_club_logo]);
         Ok(Self::view(&store, studio, dash))
     }
 }
@@ -315,7 +346,7 @@ mod tests {
             {"id": "p-1", "name": "Twice"},
             {"id": "bad id!", "name": "X"},
             {"id": "p-2", "name": ""},
-            {"id": "p-3", "name": "Championship", "overlay": {"look": "pop", "casual": true}}
+            {"id": "p-3", "name": "Championship", "overlay": {"look": "pop", "casual": true}, "club": {"lang": "de", "bogus": 1}}
         ]});
         let s = clean_store(Some(&raw)).unwrap();
         let names: Vec<&str> = s["presets"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
@@ -326,6 +357,10 @@ mod tests {
         assert_eq!(s["presets"][0]["dashboard"]["theme"], "arena");
         // Stored before the Overlay was in presets: none, so switching leaves the Overlay alone
         assert!(s["presets"][0].get("overlay").is_none());
+        // Likewise Club Stats; a stored one is cleaned
+        assert!(s["presets"][0].get("club").is_none());
+        assert_eq!(s["presets"][1]["club"]["lang"], "de");
+        assert!(s["presets"][1]["club"].get("bogus").is_none());
         assert_eq!(s["presets"][0]["dashboard"]["logo"], "");
         assert!(s["presets"][0]["studio"].get("cameras").is_none());
         assert_eq!(s["presets"][1]["overlay"]["look"], "pop");
