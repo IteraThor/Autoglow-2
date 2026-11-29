@@ -405,6 +405,20 @@
             </div>
           </div>
 
+          <!-- Autodarts lobby: stored on the server (tournament/lobby.json), read by the AutoGlow Bridge; applies at once -->
+          <div class="card st-group">
+            <h2 class="st-group-title">Autodarts lobby <span class="st-group-note">applies at once</span></h2>
+            <div class="st-row">
+              <span class="st-label">Account holder in new lobbies
+                <span class="form-hint">Autodarts puts the logged-in account into every new lobby. Remove takes it out, so the lobby starts empty.</span>
+              </span>
+              <div class="mode-switch st-switch" id="lobbyHolderSwitch" role="group" aria-label="Account holder in new lobbies">
+                <button type="button" class="mode-option" data-holder="keep" aria-pressed="false"><span>Keep</span></button>
+                <button type="button" class="mode-option" data-holder="remove" aria-pressed="false"><span>Remove</span></button>
+              </div>
+            </div>
+          </div>
+
           <!-- This browser: applies at once, kept per browser (not part of Save) -->
           <div class="card st-group">
             <h2 class="st-group-title">This browser <span class="st-group-note">applies at once</span></h2>

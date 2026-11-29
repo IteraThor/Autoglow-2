@@ -511,9 +511,23 @@
     if (holder) lm.holder = holder;
   }
 
-  /** A new lobby starts with the account holder already in it; the lobby should start empty, so take them out once */
+  /** A new lobby starts with the account holder already in it. Only when AutoGlow › Settings › Autodarts lobby
+   *  says Remove (src/lobby.rs, off by default) the lobby should start empty, so take them out once */
   function emptyNewLobby() {
     if (!/^\/lobby\//.test(location.pathname) || lm.emptied === location.pathname) return;
+    // The setting, asked once per lobby
+    if (lm.holderAsked !== location.pathname) {
+      lm.holderAsked = location.pathname;
+      lm.removeHolder = null;
+      try {
+        chrome.runtime.sendMessage({ type: 'tournament', path: 'lobby-settings' }, (r) => {
+          void chrome.runtime.lastError;
+          lm.removeHolder = !!(r && r.ok && r.data && r.data.remove_holder);
+        });
+      } catch { lm.removeHolder = false; }
+    }
+    if (lm.removeHolder === null) return; // still asking
+    if (!lm.removeHolder) { lm.emptied = location.pathname; return; }
     const rows = [...document.querySelectorAll('main button[aria-label^="Set handicap for "]')].map(b => b.parentElement);
     if (!rows.length) return; // the lobby has not drawn its players yet
     lm.emptied = location.pathname;

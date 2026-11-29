@@ -226,6 +226,7 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
         .route("/api/tournament/local", get(tournament_routes::local))
         .route("/api/tournament/casual-overlay", post(tournament_routes::casual_overlay))
         .route("/api/tournament/player-camera", post(tournament_routes::player_camera))
+        .route("/api/tournament/lobby-settings", get(tournament_routes::get_lobby_settings).post(tournament_routes::post_lobby_settings))
         .route("/api/tournament/demo", get(tournament_routes::demo))
         .route("/api/tournament/discover", get(tournament_routes::discover))
         .route("/api/tournament/preview", post(tournament_routes::preview))

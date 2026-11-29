@@ -135,6 +135,25 @@ function currentOffline() {
   try { return localStorage.getItem(OFFLINE_KEY) === 'show' ? 'show' : 'hide'; } catch { return 'hide'; }
 }
 
+// Settings › Autodarts lobby: stored in AutoGlow (the AutoGlow Bridge reads it), applies at once
+function showHolder(remove) {
+  document.querySelectorAll('#lobbyHolderSwitch [data-holder]').forEach(btn => {
+    btn.setAttribute('aria-pressed', String((btn.dataset.holder === 'remove') === remove));
+  });
+}
+
+async function setHolder(remove) {
+  showHolder(remove);
+  try {
+    const saved = await api.post('/api/tournament/lobby-settings', { remove_holder: remove });
+    showHolder(!!saved.remove_holder);
+    toast.success(remove ? 'New lobbies start without the account holder' : 'New lobbies keep the account holder');
+  } catch (e) {
+    showHolder(!remove);
+    toast.error(e.message || 'Could not save');
+  }
+}
+
 export function initSettings() {
   window.settingsPage = { save, reset, isDirty };
 
@@ -169,6 +188,10 @@ export function initSettings() {
     btn.addEventListener('click', () => applyOffline(btn.dataset.offline));
   });
   applyOffline(currentOffline());
+  document.querySelectorAll('#lobbyHolderSwitch [data-holder]').forEach(btn => {
+    btn.addEventListener('click', () => setHolder(btn.dataset.holder === 'remove'));
+  });
+  api.get('/api/tournament/lobby-settings').then(s => showHolder(!!s.remove_holder)).catch(() => {});
   $('btnSettingsSave').addEventListener('click', save);
   $('btnSettingsDiscard').addEventListener('click', reset);
 
