@@ -168,6 +168,11 @@ fn is_member(c: &Ctx, p: &GamePlayer) -> bool {
     c.members.contains_key(&p.member)
 }
 
+/// A game a club member played in: only those count on Club Stats, so deleting every player empties it
+fn has_member(c: &Ctx, g: &Game) -> bool {
+    g.players.iter().any(|p| is_member(c, p))
+}
+
 /// A player's name in a result: the member's name, else the name Autodarts showed
 fn shown_name(c: &Ctx, p: &GamePlayer) -> String {
     c.members.get(&p.member).cloned().unwrap_or_else(|| p.name.clone())
@@ -655,12 +660,12 @@ fn fire(c: &Ctx) -> Value {
 /// Everything on every board since `from` (guests too; bots' own darts don't count)
 fn count_from(c: &Ctx, from: i64) -> Value {
     let (mut games, mut darts, mut t180, mut tons, mut checkouts, mut legs) = (0i64, 0i64, 0i64, 0i64, 0i64, 0i64);
-    for g in c.games.iter().filter(|g| g.at >= from) {
+    for g in c.games.iter().filter(|g| g.at >= from && has_member(c, g)) {
         games += 1;
         if g.sets <= 1 {
             legs += g.players.iter().map(|p| p.legs).sum::<i64>();
         }
-        for p in g.players.iter().filter(|p| !p.bot) {
+        for p in g.players.iter().filter(|p| !p.bot && is_member(c, p)) {
             darts += p.darts;
             t180 += p.t180;
             tons += p.t100 + p.t140 + p.t180;
@@ -675,7 +680,7 @@ fn heat(c: &Ctx) -> Value {
     let mut h = Heat::default();
     let mut fields: BTreeMap<String, i64> = BTreeMap::new();
     for g in c.games.iter().filter(|g| g.at >= from) {
-        for p in g.players.iter().filter(|p| !p.bot) {
+        for p in g.players.iter().filter(|p| !p.bot && is_member(c, p)) {
             for d in &p.throws {
                 h.add(d);
                 *fields.entry(field(d)).or_default() += 1;
@@ -689,13 +694,13 @@ fn heat(c: &Ctx) -> Value {
     out
 }
 
-/// The latest games without a bot, newest first
+/// The latest games without a bot that a member played in, newest first (guests in them keep their name)
 fn results(c: &Ctx) -> Value {
     let list: Vec<Value> = c
         .games
         .iter()
         .rev()
-        .filter(|g| !g.has_bot() && g.players.len() >= 2)
+        .filter(|g| !g.has_bot() && g.players.len() >= 2 && has_member(c, g))
         .take(c.q.results)
         .map(|g| {
             let players: Vec<Value> = g
@@ -793,7 +798,7 @@ pub fn build(games: &[Game], members: &BTreeMap<String, String>, q: &Query, now:
     json!({
         "status": "ok",
         "now": now,
-        "games": games.len(),
+        "games": games.iter().filter(|g| has_member(&c, g)).count(),
         "players": shown.iter().map(|m| c.who(m)).collect::<Vec<_>>(),
         "hidden": hidden,
         "from": {
@@ -955,6 +960,33 @@ mod tests {
         assert_eq!(v["counters"]["today"]["games"], 1);
         assert_eq!(v["counters"]["today"]["darts"], 30, "a bot's darts don't count");
         // Games with a bot are not results
+        assert!(v["results"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_games_with_a_member_count() {
+        let mut guest_throw = player("guest", 40.0, false);
+        guest_throw.throws = vec![dart(20, 3, 0, 0, 60)];
+        let mut anna = player(A, 50.0, true);
+        anna.throws = vec![dart(19, 1, 0, 0, 19)];
+        let games = vec![
+            game("1", NOW - 3600, anna, guest_throw.clone()),
+            game("2", NOW - 1800, player("x", 40.0, true), guest_throw),
+        ];
+        let v = build(&games, &members(), &q(), NOW);
+        assert_eq!(v["games"], 1);
+        assert_eq!(v["counters"]["today"]["games"], 1);
+        assert_eq!(v["counters"]["today"]["darts"], 30, "a guest's darts don't count");
+        assert_eq!(v["heat"]["n"], 1, "only Anna's dart is on the heat map");
+        let results = v["results"].as_array().unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["players"][1]["name"], "GUEST", "the guest in a member's game keeps the name");
+
+        // Every player deleted: Club Stats is empty
+        let v = build(&games, &BTreeMap::new(), &q(), NOW);
+        assert_eq!(v["games"], 0);
+        assert_eq!(v["counters"]["today"]["darts"], 0);
+        assert_eq!(v["heat"]["n"], 0);
         assert!(v["results"].as_array().unwrap().is_empty());
     }
 }
