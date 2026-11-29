@@ -1,5 +1,6 @@
-// AutoGlow 2 - Settings page: every field is a draft until the single Save button writes it.
-// Discard (or leaving the page and choosing Discard) puts everything back to what is saved.
+// AutoGlow 2 - Settings page: a section menu on the left, one section shown at a time.
+// Everything applies at once, except the access PIN: its fields are a draft until Save PIN writes them,
+// and Cancel (or leaving the page and choosing Discard) clears them.
 
 import { api } from '../core/api.js';
 import { appStore } from '../core/store.js';
@@ -30,17 +31,15 @@ function renderRemove() {
 
 function refresh() {
   renderRemove();
-  const dirty = isDirty();
-  $('settingsSaveBar')?.classList.toggle('dirty', dirty);
-  if ($('settingsSaveNote')) $('settingsSaveNote').textContent = dirty ? 'Unsaved changes' : 'No unsaved changes';
-  if ($('btnSettingsSave')) $('btnSettingsSave').disabled = !dirty || saving;
-  if ($('btnSettingsDiscard')) $('btnSettingsDiscard').disabled = !dirty || saving;
+  if ($('btnSettingsSave')) $('btnSettingsSave').disabled = !isDirty() || saving;
+  if ($('btnSettingsDiscard')) $('btnSettingsDiscard').disabled = saving;
 }
 
-// Put every field back to the saved value
+// Clear the PIN fields and fold them away
 export function reset() {
   removePin = false;
   PIN_FIELDS.forEach(id => { if ($(id)) $(id).value = ''; });
+  if ($('pinDetails')) $('pinDetails').open = false;
   refresh();
 }
 
@@ -76,21 +75,37 @@ export async function save() {
   let ok = true;
   try {
     if (pinChanged()) {
+      const removed = removePin;
       ok = await window.savePinSettings(removePin);
       if (ok) {
-        removePin = false;
-        PIN_FIELDS.forEach(id => { if ($(id)) $(id).value = ''; });
+        toast.success(removed ? 'PIN removed' : 'PIN saved');
+        saving = false;
+        reset();
       }
     }
   } finally {
     saving = false;
     refresh();
   }
-  if (ok) toast.success('Settings saved');
   return ok;
 }
 
-const LEAVE_BODY = 'You changed settings that are not saved yet. Save them, or discard to go back to the saved values.';
+const LEAVE_BODY = 'You typed a new PIN that is not saved yet. Save it, or discard to keep the PIN as it is.';
+
+// Section menu: one section at a time, the last one opened is remembered per browser
+const SECTION_KEY = 'autoglow.settingsSection';
+
+function showSection(sec) {
+  const navs = [...document.querySelectorAll('.st-nav-item[data-sec]')];
+  if (!navs.some(b => b.dataset.sec === sec)) sec = navs[0]?.dataset.sec;
+  navs.forEach(b => b.setAttribute('aria-current', String(b.dataset.sec === sec)));
+  document.querySelectorAll('.st-sec[data-sec]').forEach(el => el.classList.toggle('is-on', el.dataset.sec === sec));
+  try { localStorage.setItem(SECTION_KEY, sec); } catch { /* private window: this visit only */ }
+}
+
+function savedSection() {
+  try { return localStorage.getItem(SECTION_KEY) || ''; } catch { return ''; }
+}
 
 // Interface size: a per-browser view preference, so it applies at once instead of waiting for Save
 const SCALE_KEY = 'autoglow.uiScale';
@@ -126,9 +141,7 @@ const OFFLINE_KEY = 'autoglow_show_offline';
 
 function applyOffline(choice) {
   try { localStorage.setItem(OFFLINE_KEY, choice); } catch { /* private window: this visit only */ }
-  document.querySelectorAll('#offlineSwitch [data-offline]').forEach(btn => {
-    btn.setAttribute('aria-pressed', String(btn.dataset.offline === choice));
-  });
+  $('offlineToggle')?.setAttribute('aria-checked', String(choice === 'show'));
 }
 
 function currentOffline() {
@@ -184,9 +197,7 @@ export function initSettings() {
     btn.addEventListener('click', () => applyFlowView(btn.dataset.view));
   });
   applyFlowView(currentFlowView());
-  document.querySelectorAll('#offlineSwitch [data-offline]').forEach(btn => {
-    btn.addEventListener('click', () => applyOffline(btn.dataset.offline));
-  });
+  $('offlineToggle').addEventListener('click', () => applyOffline(currentOffline() === 'show' ? 'hide' : 'show'));
   applyOffline(currentOffline());
   document.querySelectorAll('#lobbyHolderSwitch [data-holder]').forEach(btn => {
     btn.addEventListener('click', () => setHolder(btn.dataset.holder === 'remove'));
@@ -195,9 +206,14 @@ export function initSettings() {
   $('btnSettingsSave').addEventListener('click', save);
   $('btnSettingsDiscard').addEventListener('click', reset);
 
+  document.querySelectorAll('.st-nav-item[data-sec]').forEach(btn => {
+    btn.addEventListener('click', () => showSection(btn.dataset.sec));
+  });
+  showSection(savedSection());
+
   refresh();
 
   api.get('/api/status')
-    .then(s => { $('appVersion').textContent = s.version ? `AutoGlow 2 v${s.version}` : 'Unknown'; })
-    .catch(() => { $('appVersion').textContent = 'Unknown'; });
+    .then(s => { if (s.version) $('appVersion').textContent = `AutoGlow 2 · v${s.version}`; })
+    .catch(() => {});
 }

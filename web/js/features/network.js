@@ -151,15 +151,16 @@ function handover() {
     : muted('No other PC is online.'));
 }
 
+// Offline PCs not seen for a day fold away behind "Show N older PCs"
+const OLD_AFTER = 86400;
+let showOld = false;
+
 function draw() {
   const host = $('networkSettings');
   if (!host) return;
   const rows = [nameRow(), roleRow()];
   if (picking) rows.push(clubPicker());
-  rows.push(statusNote());
-  rows.push(h('div', { class: 'st-row nw-head' }, h('span', { class: 'st-label' }, 'PCs on this network', h('span', { class: 'form-hint' }, 'Every AutoGlow seen here. Offline PCs stay listed until you forget them.')),
-    h('button', { type: 'button', class: 'ui-btn', onclick: () => load(true) }, icon('refresh', 16), 'Search')));
-  rows.push(h('div', { class: 'nw-list' }, pcs.map(pcRow)));
+  rows.push(h('div', { class: 'st-row nw-note-row' }, statusNote()));
   if (club.role === 'club') {
     rows.push(h('div', { class: 'st-row' }, h('span', { class: 'st-label' }, 'Move the club host', h('span', { class: 'form-hint' }, 'Hand the club over to another PC. Nothing is lost: the games move along.')),
       h('button', { type: 'button', class: 'ui-btn', onclick: () => { handing = !handing; draw(); } }, handing ? 'Close' : 'Choose a PC…')));
@@ -172,7 +173,22 @@ function draw() {
         if (data) h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })), download: 'autoglow-club-games.json' }).click();
       } }, icon('download', 16), 'Export')));
   }
-  host.replaceChildren(...rows);
+
+  const old = pcs.filter(p => !p.me && !p.online && p.seen_ago > OLD_AFTER);
+  const fold = old.length > 1 && !showOld;
+  const shown = fold ? pcs.filter(p => !old.includes(p)) : pcs;
+  const list = shown.map(pcRow);
+  if (old.length > 1) {
+    list.push(h('button', { type: 'button', class: 'nw-more', onclick: () => { showOld = !showOld; draw(); } },
+      showOld ? 'Hide older PCs' : `Show ${old.length} older PCs`));
+  }
+
+  host.replaceChildren(
+    h('div', { class: 'st-card' }, rows),
+    h('div', { class: 'st-subhead' },
+      h('h3', {}, 'PCs on this network'),
+      h('button', { type: 'button', class: 'ui-btn', title: 'Every AutoGlow seen here. Offline PCs stay listed until you forget them.', onclick: () => load(true) }, icon('refresh', 16), 'Search')),
+    h('div', { class: 'st-card nw-list' }, list));
 }
 
 async function load(scan = false) {

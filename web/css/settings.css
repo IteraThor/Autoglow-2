@@ -1,0 +1,239 @@
+/* Settings page (web/js/features/settings.js): section menu on the left, one section shown at a time on
+   the right. Rows: label + hint left, control right. On narrow windows the menu becomes a row of chips. */
+
+.st-page.active {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-6);
+  max-width: 1040px;
+}
+
+/* --- Section menu ----------------------------------------------------------------------------------- */
+.st-nav {
+  position: sticky;
+  top: 0;
+  flex: 0 0 200px;
+  display: flex;
+  flex-direction: column;
+}
+
+.st-title {
+  margin: 0 0 var(--space-4);
+  font: 600 22px/1.2 var(--font-ui);
+  color: var(--text-primary);
+}
+
+.st-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.st-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-secondary);
+  font: 500 var(--fs-md) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.st-nav-item svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.st-nav-item:hover { background: var(--bg-panel); color: var(--text-primary); }
+.st-nav-item[aria-current="true"] { background: var(--bg-card); color: var(--text-primary); }
+.st-nav-item[aria-current="true"] svg { color: var(--accent-primary); }
+.st-nav-item:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
+
+.st-version {
+  margin: var(--space-5) 0 0;
+  padding: 0 10px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Section ---------------------------------------------------------------------------------------- */
+.st-panel {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 720px;
+}
+
+.st-sec { display: none; }
+.st-sec.is-on { display: block; }
+
+.st-sec-title {
+  margin: 2px 0 4px;
+  font: 600 18px/1.3 var(--font-ui);
+  color: var(--text-primary);
+}
+
+.st-sec-sub {
+  margin: 0 0 var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+}
+
+.st-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: var(--space-5) 0 var(--space-2);
+}
+
+.st-subhead h3 {
+  margin: 0;
+  color: var(--text-secondary);
+  font: 600 var(--fs-sm) var(--font-ui);
+}
+
+.st-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* --- Rows ------------------------------------------------------------------------------------------- */
+.st-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  min-height: 56px;
+  padding: var(--space-3) 18px;
+  border-top: 1px solid var(--border-divider);
+}
+
+.st-card > .st-row:first-child,
+.st-card > :first-child > .st-row:first-child { border-top: 0; }
+
+.st-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 240px;
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+
+.st-label .form-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+/* Segmented control: neutral, so the page isn't a wall of teal next to the toggles */
+.st-switch {
+  flex: 0 0 auto;
+  padding: 2px;
+  border-radius: 8px;
+}
+
+.st-switch .mode-option {
+  height: 28px;
+  padding: 0 var(--space-3);
+  border-radius: 6px;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.st-switch .mode-option[aria-pressed="true"] {
+  background: var(--bg-card-hover);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+/* On/off toggle */
+.st-toggle {
+  position: relative;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: #3a3c45;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.st-toggle::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+
+.st-toggle[aria-checked="true"] { background: var(--accent-primary); }
+.st-toggle[aria-checked="true"]::after { transform: translateX(16px); }
+.st-toggle:disabled { opacity: 0.5; cursor: progress; }
+.st-toggle:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+
+/* --- Security: PIN ---------------------------------------------------------------------------------- */
+.st-pin > summary { cursor: pointer; list-style: none; }
+.st-pin > summary::-webkit-details-marker { display: none; }
+.st-pin[open] .st-pin-open { visibility: hidden; }
+
+.st-pin-body {
+  padding: 0 18px var(--space-4);
+}
+
+.st-pin-body > .form-hint { margin: 0 0 var(--space-3); }
+
+.st-pin-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-3);
+}
+
+.st-pin-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.st-pin-actions #btnRemovePin { margin-right: auto; }
+#btnRemovePin[aria-pressed="true"] { background: var(--status-danger); color: #fff; }
+
+/* --- Narrow windows: menu as a row of chips above the section ------------------------------------------ */
+@media (max-width: 760px) {
+  .st-page.active { flex-direction: column; gap: var(--space-4); }
+  .st-nav { position: static; flex: none; width: 100%; }
+  .st-title { order: -2; margin-bottom: var(--space-3); }
+  .st-nav-list { flex-direction: row; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .st-nav-list::-webkit-scrollbar { display: none; }
+  .st-nav-item { padding: 6px 12px; border: 1px solid var(--border-subtle); border-radius: 999px; }
+  .st-nav-item svg { display: none; }
+  .st-version { order: -1; margin: -8px 0 var(--space-3); padding: 0; }
+  .st-panel { width: 100%; }
+  .st-row { padding: var(--space-3) var(--space-4); }
+}

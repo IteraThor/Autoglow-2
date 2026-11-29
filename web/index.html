@@ -27,7 +27,8 @@
   <link rel="stylesheet" href="/css/club-stats.css?v=1">
   <link rel="stylesheet" href="/css/overlay.css?v=1">
   <link rel="stylesheet" href="/css/players.css?v=10">
-  <link rel="stylesheet" href="/css/network.css?v=2">
+  <link rel="stylesheet" href="/css/network.css?v=3">
+  <link rel="stylesheet" href="/css/settings.css?v=1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -395,127 +396,151 @@
           </div>
         </section>
 
-        <section id="tab-settings" class="tab-pane pw-page">
-          <div class="page-head">
-            <h1 class="page-title">Settings</h1>
-          </div>
+        <!-- SETTINGS (web/js/features/settings.js, web/css/settings.css): sections on the left, one shown at a time -->
+        <section id="tab-settings" class="tab-pane st-page">
+          <nav class="st-nav" aria-label="Settings sections">
+            <h1 class="st-title">Settings</h1>
+            <div class="st-nav-list">
+              <button type="button" class="st-nav-item" data-sec="general">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+                <span>General</span>
+              </button>
+              <button type="button" class="st-nav-item" data-sec="lighting">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>
+                <span>Lighting</span>
+              </button>
+              <button type="button" class="st-nav-item" data-sec="autodarts">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>
+                <span>Autodarts</span>
+              </button>
+              <button type="button" class="st-nav-item" data-sec="club">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>
+                <span>Club &amp; PCs</span>
+              </button>
+              <button type="button" class="st-nav-item" data-sec="security">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <span>Security</span>
+              </button>
+            </div>
+            <p class="st-version" id="appVersion">AutoGlow 2</p>
+          </nav>
 
-          <!-- Lighting: stored on the server, so it counts for every browser -->
-          <div class="card st-group">
-            <h2 class="st-group-title">Lighting</h2>
-            <!-- Classic mode menu item: applies at once, stored on the server (web/js/features/classic.js) -->
-            <div class="st-row">
-              <span class="st-label">Classic mode (AutoGlow 1)
-                <span class="form-hint">Adds Classic to the menu: one WLED controller on USB that shows the board status. Hiding it also switches Classic mode off.</span>
-              </span>
-              <div class="mode-switch st-switch" id="classicMenuSwitch" role="group" aria-label="Classic mode in the menu">
-                <button type="button" class="mode-option" data-menu="hide" aria-pressed="false"><span>Hide</span></button>
-                <button type="button" class="mode-option" data-menu="show" aria-pressed="false"><span>Show</span></button>
+          <div class="st-panel">
+            <!-- General: kept per browser -->
+            <div class="st-sec" data-sec="general">
+              <h2 class="st-sec-title">General</h2>
+              <p class="st-sec-sub">Only for this browser.</p>
+              <div class="st-card">
+                <div class="st-row">
+                  <span class="st-label">Language</span>
+                  <div class="mode-switch st-switch" id="langSwitch" role="group" aria-label="Language" translate="no">
+                    <button type="button" class="mode-option" data-lang="en" aria-pressed="false"><span>English</span></button>
+                    <button type="button" class="mode-option" data-lang="de" aria-pressed="false"><span>Deutsch</span></button>
+                  </div>
+                </div>
+                <div class="st-row">
+                  <span class="st-label">Interface size</span>
+                  <div class="mode-switch st-switch" id="uiScaleSwitch" role="group" aria-label="Interface size">
+                    <button type="button" class="mode-option" data-scale="1" aria-pressed="false"><span>100%</span></button>
+                    <button type="button" class="mode-option" data-scale="1.15" aria-pressed="false"><span>115%</span></button>
+                    <button type="button" class="mode-option" data-scale="1.3" aria-pressed="false"><span>130%</span></button>
+                    <button type="button" class="mode-option" data-scale="1.5" aria-pressed="false"><span>150%</span></button>
+                  </div>
+                </div>
+                <div class="st-row">
+                  <span class="st-label">Flow Matrix chart
+                    <span class="form-hint">Narrow windows always show it vertical.</span>
+                  </span>
+                  <div class="mode-switch st-switch" id="flowViewSwitch" role="group" aria-label="Flow Matrix chart">
+                    <button type="button" class="mode-option" data-view="vertical" aria-pressed="false"><span>Vertical</span></button>
+                    <button type="button" class="mode-option" data-view="horizontal" aria-pressed="false"><span>Horizontal</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Lighting: Classic is stored on the server (web/js/features/classic.js), offline controllers per browser -->
+            <div class="st-sec" data-sec="lighting">
+              <h2 class="st-sec-title">Lighting</h2>
+              <p class="st-sec-sub">Classic mode and how Lighting lists the controllers.</p>
+              <div class="st-card">
+                <div class="st-row">
+                  <span class="st-label">Classic mode (AutoGlow 1)
+                    <span class="form-hint">Adds Classic to the menu: one WLED controller on USB that shows the board status. Hiding it also switches Classic mode off.</span>
+                  </span>
+                  <button type="button" class="st-toggle" id="classicMenuToggle" role="switch" aria-checked="false" aria-label="Classic mode in the menu"></button>
+                </div>
+                <div class="st-row">
+                  <span class="st-label">Show offline controllers
+                    <span class="form-hint">In Lighting. Only for this browser.</span>
+                  </span>
+                  <button type="button" class="st-toggle" id="offlineToggle" role="switch" aria-checked="false" aria-label="Show offline controllers in Lighting"></button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Autodarts: stored on the server (tournament/lobby.json), read by the AutoGlow Bridge -->
+            <div class="st-sec" data-sec="autodarts">
+              <h2 class="st-sec-title">Autodarts</h2>
+              <p class="st-sec-sub">Read by the AutoGlow Bridge.</p>
+              <div class="st-card">
+                <div class="st-row">
+                  <span class="st-label">Account holder in new lobbies
+                    <span class="form-hint">Autodarts puts the logged-in account into every new lobby. Remove takes it out, so the lobby starts empty.</span>
+                  </span>
+                  <div class="mode-switch st-switch" id="lobbyHolderSwitch" role="group" aria-label="Account holder in new lobbies">
+                    <button type="button" class="mode-option" data-holder="keep" aria-pressed="false"><span>Keep</span></button>
+                    <button type="button" class="mode-option" data-holder="remove" aria-pressed="false"><span>Remove</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Club & PCs: this PC's name and club role, every AutoGlow on the network (web/js/features/network.js) -->
+            <div class="st-sec" data-sec="club">
+              <h2 class="st-sec-title">Club &amp; PCs</h2>
+              <p class="st-sec-sub">This PC and every AutoGlow on the network.</p>
+              <div id="networkSettings"></div>
+            </div>
+
+            <!-- Security: the PIN fields fold out under their row and have their own Save -->
+            <div class="st-sec" data-sec="security">
+              <h2 class="st-sec-title">Security</h2>
+              <p class="st-sec-sub">Who may change things from another device.</p>
+              <div class="st-card">
+                <details class="st-pin" id="pinDetails">
+                  <summary class="st-row">
+                    <span class="st-label">Access PIN
+                      <span class="form-hint" id="pinSettingsStatus">Checking...</span>
+                    </span>
+                    <span class="ui-btn st-pin-open" id="pinSettingsOpen">Set PIN</span>
+                  </summary>
+                  <div class="st-pin-body">
+                    <p class="form-hint">A numeric PIN (4-32 digits) any browser on your network must enter before it can change settings or control lights. Forgot it? Stop AutoGlow and delete <code>access_pin_hash</code> from <code>config.json</code>.</p>
+                    <div class="st-pin-fields">
+                      <label class="form-field" id="pinCurrentGroup" style="display: none;">
+                        <span class="form-label">Current PIN</span>
+                        <input type="password" inputmode="numeric" autocomplete="current-password" id="pinCurrentInput" class="ui-input" maxlength="32">
+                      </label>
+                      <label class="form-field">
+                        <span class="form-label">New PIN</span>
+                        <input type="password" inputmode="numeric" autocomplete="new-password" id="pinNewInput" class="ui-input" maxlength="32">
+                      </label>
+                      <label class="form-field">
+                        <span class="form-label">Confirm</span>
+                        <input type="password" inputmode="numeric" autocomplete="new-password" id="pinConfirmInput" class="ui-input" maxlength="32" onkeydown="if(event.key==='Enter'){event.preventDefault();settingsPage.save();}">
+                      </label>
+                    </div>
+                    <div class="st-pin-actions">
+                      <button class="ui-btn ui-btn-danger" id="btnRemovePin" type="button" aria-pressed="false" style="display: none;">Remove PIN</button>
+                      <button class="ui-btn" id="btnSettingsDiscard" type="button">Cancel</button>
+                      <button class="ui-btn ui-btn-primary" id="btnSettingsSave" type="button" disabled>Save PIN</button>
+                    </div>
+                  </div>
+                </details>
               </div>
             </div>
           </div>
-
-          <!-- Autodarts lobby: stored on the server (tournament/lobby.json), read by the AutoGlow Bridge; applies at once -->
-          <div class="card st-group">
-            <h2 class="st-group-title">Autodarts lobby <span class="st-group-note">applies at once</span></h2>
-            <div class="st-row">
-              <span class="st-label">Account holder in new lobbies
-                <span class="form-hint">Autodarts puts the logged-in account into every new lobby. Remove takes it out, so the lobby starts empty.</span>
-              </span>
-              <div class="mode-switch st-switch" id="lobbyHolderSwitch" role="group" aria-label="Account holder in new lobbies">
-                <button type="button" class="mode-option" data-holder="keep" aria-pressed="false"><span>Keep</span></button>
-                <button type="button" class="mode-option" data-holder="remove" aria-pressed="false"><span>Remove</span></button>
-              </div>
-            </div>
-          </div>
-
-          <!-- This browser: applies at once, kept per browser (not part of Save) -->
-          <div class="card st-group">
-            <h2 class="st-group-title">This browser <span class="st-group-note">applies at once</span></h2>
-            <div class="st-row">
-              <span class="st-label">Language</span>
-              <div class="mode-switch st-switch" id="langSwitch" role="group" aria-label="Language" translate="no">
-                <button type="button" class="mode-option" data-lang="en" aria-pressed="false"><span>English</span></button>
-                <button type="button" class="mode-option" data-lang="de" aria-pressed="false"><span>Deutsch</span></button>
-              </div>
-            </div>
-            <div class="st-row">
-              <span class="st-label">Interface size</span>
-              <div class="mode-switch st-switch" id="uiScaleSwitch" role="group" aria-label="Interface size">
-                <button type="button" class="mode-option" data-scale="1" aria-pressed="false"><span>100%</span></button>
-                <button type="button" class="mode-option" data-scale="1.15" aria-pressed="false"><span>115%</span></button>
-                <button type="button" class="mode-option" data-scale="1.3" aria-pressed="false"><span>130%</span></button>
-                <button type="button" class="mode-option" data-scale="1.5" aria-pressed="false"><span>150%</span></button>
-              </div>
-            </div>
-            <div class="st-row">
-              <span class="st-label">Flow Matrix chart
-                <span class="form-hint">Narrow windows always show it vertical.</span>
-              </span>
-              <div class="mode-switch st-switch" id="flowViewSwitch" role="group" aria-label="Flow Matrix chart">
-                <button type="button" class="mode-option" data-view="vertical" aria-pressed="false"><span>↓ Vertical</span></button>
-                <button type="button" class="mode-option" data-view="horizontal" aria-pressed="false"><span>⟶ Horizontal</span></button>
-              </div>
-            </div>
-            <div class="st-row">
-              <span class="st-label">Offline controllers in Lighting</span>
-              <div class="mode-switch st-switch" id="offlineSwitch" role="group" aria-label="Offline controllers in Lighting">
-                <button type="button" class="mode-option" data-offline="hide" aria-pressed="false"><span>Hide</span></button>
-                <button type="button" class="mode-option" data-offline="show" aria-pressed="false"><span>Show</span></button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Club & PCs: this PC's name and club role, every AutoGlow on the network (web/js/features/network.js) -->
-          <div class="card st-group">
-            <h2 class="st-group-title">Club &amp; PCs <span class="st-group-note">applies at once</span></h2>
-            <div id="networkSettings"></div>
-          </div>
-
-          <!-- Security: one line while the PIN is off, the fields fold out -->
-          <div class="card st-group">
-            <h2 class="st-group-title">Security</h2>
-            <details class="st-row-details pw-pin">
-              <summary class="st-row pw-pin-summary">
-                <span class="st-label">Access PIN</span>
-                <span id="pinSettingsStatus" class="pw-pin-status">Checking...</span>
-                <span class="pw-pin-open">Set or change…</span>
-              </summary>
-              <p class="form-hint">Require a numeric PIN (4-32 digits) before any browser on your network can change settings or control lights. Forgot it? Stop AutoGlow and delete <code>access_pin_hash</code> from <code>config.json</code>.</p>
-              <div class="pw-pin-fields">
-                <label class="form-field" id="pinCurrentGroup" style="display: none;">
-                  <span class="form-label">Current PIN</span>
-                  <input type="password" inputmode="numeric" autocomplete="current-password" id="pinCurrentInput" class="ui-input" maxlength="32">
-                </label>
-                <label class="form-field">
-                  <span class="form-label">New PIN</span>
-                  <input type="password" inputmode="numeric" autocomplete="new-password" id="pinNewInput" class="ui-input" maxlength="32">
-                </label>
-                <label class="form-field">
-                  <span class="form-label">Confirm</span>
-                  <input type="password" inputmode="numeric" autocomplete="new-password" id="pinConfirmInput" class="ui-input" maxlength="32" onkeydown="if(event.key==='Enter'){event.preventDefault();settingsPage.save();}">
-                </label>
-                <button class="ui-btn ui-btn-danger" id="btnRemovePin" type="button" aria-pressed="false" style="display: none;">Remove PIN</button>
-              </div>
-            </details>
-          </div>
-
-          <!-- About: read-only, filled from /api/status (web/js/features/settings.js) -->
-          <div class="card st-group">
-            <h2 class="st-group-title">About</h2>
-            <div class="st-row">
-              <span class="st-label">Version</span>
-              <span id="appVersion" class="st-value">…</span>
-            </div>
-          </div>
-
-          <!-- One save for everything on this page -->
-          <div class="settings-savebar" id="settingsSaveBar">
-            <span class="settings-savebar-note" id="settingsSaveNote" aria-live="polite">No unsaved changes</span>
-            <button class="ui-btn" id="btnSettingsDiscard" type="button" disabled>Discard</button>
-            <button class="ui-btn ui-btn-primary" id="btnSettingsSave" type="button" disabled>Save</button>
-          </div>
-
         </section>
 
         <!-- LIGHTING: FLOW MATRIX (web/js/features/flow-matrix.js) -->
@@ -636,7 +661,7 @@
 
   <!-- Core UI (ES modules) first; the deferred classic scripts after it run in order and can use window.api etc. -->
   <script type="module" src="/js/core/index.js?v=2.2-p31"></script>
-  <script defer src="/js/auth.js?v=2.2-p25"></script>
+  <script defer src="/js/auth.js?v=2.2-p26"></script>
   <script defer src="/js/state.js?v=2.2-p25"></script>
   <script defer src="/js/utils.js?v=2.2-p25"></script>
   <script defer src="/js/autodarts.js?v=2.2-p25"></script>

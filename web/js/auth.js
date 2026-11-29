@@ -84,10 +84,12 @@ function renderPinSettings() {
   const currentGroup = document.getElementById('pinCurrentGroup');
   const removeBtn = document.getElementById('btnRemovePin');
   if (status) {
-    status.textContent = authState.pinEnabled ? 'On' : 'Off';
-    status.title = authState.pinEnabled ? 'A PIN is needed to change settings or control lights' : 'Open: any browser on your network can change settings';
-    status.style.color = authState.pinEnabled ? 'var(--status-success)' : 'var(--status-warning)';
+    status.textContent = authState.pinEnabled
+      ? 'On: a PIN is needed to change settings or control lights.'
+      : 'Off: any browser on your network can change settings.';
   }
+  const open = document.getElementById('pinSettingsOpen');
+  if (open) open.textContent = authState.pinEnabled ? 'Change PIN' : 'Set PIN';
   if (currentGroup) currentGroup.style.display = authState.pinEnabled ? 'flex' : 'none';
   if (removeBtn) removeBtn.style.display = authState.pinEnabled ? 'inline-flex' : 'none';
 }

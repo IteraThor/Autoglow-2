@@ -209,10 +209,11 @@ async function save() {
 function renderMenu() {
   const show = !!saved?.show_in_menu;
   document.querySelectorAll('[data-classic-menu]').forEach(el => { el.hidden = !show; });
-  document.querySelectorAll('#classicMenuSwitch [data-menu]').forEach(btn => {
-    btn.setAttribute('aria-pressed', String((btn.dataset.menu === 'show') === show));
-    btn.disabled = saving || !saved;
-  });
+  const toggle = $('classicMenuToggle');
+  if (toggle) {
+    toggle.setAttribute('aria-checked', String(show));
+    toggle.disabled = saving || !saved;
+  }
   if (!show && saved && appStore.get().route?.pane === PANE) router.navigate('/settings', { replace: true });
 }
 
@@ -289,9 +290,7 @@ export function initClassic() {
     refresh();
   });
   $('classicStartup').addEventListener('change', e => { if (!draft) return; draft.startup_animation = e.target.checked; refresh(); });
-  document.querySelectorAll('#classicMenuSwitch [data-menu]').forEach(btn => {
-    btn.addEventListener('click', () => setMenu(btn.dataset.menu === 'show'));
-  });
+  $('classicMenuToggle')?.addEventListener('click', () => setMenu(!saved?.show_in_menu));
   $('btnClassicSave').addEventListener('click', save);
   $('btnClassicDiscard').addEventListener('click', discard);
 
