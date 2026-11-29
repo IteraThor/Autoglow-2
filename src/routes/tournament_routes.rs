@@ -25,6 +25,12 @@ pub async fn casual_overlay(State(s): State<S>, req: Req) -> ApiResult {
     ok(s.tournaments.local_view())
 }
 
+/// The lobby's "Player camera" switch (player_camera.rs)
+pub async fn player_camera(State(s): State<S>, req: Req) -> ApiResult {
+    crate::player_camera::set(crate::py::get_bool(&req.json()?, "on", false));
+    ok(s.tournaments.local_view())
+}
+
 /// A made-up tournament for the Dashboard page's demo switch; nothing is stored
 pub async fn demo(req: Req) -> ApiResult {
     let q = |k: &str| req.query.get(k).cloned().unwrap_or_default();

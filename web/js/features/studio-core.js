@@ -8,7 +8,8 @@ import { toast } from '../core/toast.js';
 
 export let settings = null;
 export const imageUrl = name => `/api/studio/images/${encodeURIComponent(name)}`;
-export const streamUrl = (camId, res) => `/api/studio/stream?cam=${encodeURIComponent(camId)}&res=${encodeURIComponent(res)}`;
+// preview=1: the Studio page's own previews show the player camera even while the lobby's switch is off
+export const streamUrl = (camId, res) => `/api/studio/stream?cam=${encodeURIComponent(camId)}&res=${encodeURIComponent(res)}&preview=1`;
 
 // Saved values go into the objects the camera cards and dart zoom controls already hold, so their
 // later edits still reach what is saved. The answer to our own save leaves those objects alone: the

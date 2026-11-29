@@ -214,6 +214,8 @@
     "Friendly match": "Freundschaftsspiel",
     "Tournament overlay": "Turnier-Overlay",
     "Show the tournament overlay in regular games of two players (X01). Its look is set on AutoGlow's Overlay page.": "Zeigt das Turnier-Overlay auch in normalen Spielen mit zwei Spielern (X01). Das Aussehen stellst du in AutoGlow auf der Overlay-Seite ein.",
+    "Player camera": "Spielerkamera",
+    "Turns on AutoGlow Studio's player camera for this match. It turns off 5 minutes after the match unless another one starts.": "Schaltet die Spielerkamera von AutoGlow Studio für dieses Spiel ein. Sie geht 5 Minuten nach dem Spiel aus, außer ein neues Spiel startet.",
     "Time": "Uhrzeit",
     "Match time": "Spielzeit",
     "Checkout": "Checkout",

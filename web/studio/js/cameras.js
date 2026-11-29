@@ -26,10 +26,15 @@ export function initCameras(cams, canvas) {
 // A slot is in use when it has a source; "No camera" (or none chosen yet) leaves it out of every layout
 export const hasCamera = cam => !!cam && (((cam.kind === 'server' || cam.kind === 'device') && !!cam.device_id) || (cam.kind === 'url' && !!cam.url));
 
+// The player camera of this computer is off until the lobby's switch turns it on (src/player_camera.rs);
+// the same camera as the board's, a browser camera or a URL is not switched
+const playerSwitched = cams => cams.player?.kind === 'server' && cams.player.device_id !== cams.board?.device_id;
+const playerShown = cams => hasCamera(cams.player) && (ctx.demo || ctx.playerCamera || !playerSwitched(cams));
+
 // Which cameras are in use: 'both', 'board', 'player' or 'none'
 export function camerasInUse() {
   const cams = ctx.settings?.cameras || {};
-  const board = hasCamera(cams.board), player = hasCamera(cams.player);
+  const board = hasCamera(cams.board), player = playerShown(cams);
   return board && player ? 'both' : board ? 'board' : player ? 'player' : 'none';
 }
 
@@ -97,7 +102,7 @@ const mjpegOnly = new Set();
 function serverCamera(box, cam, title, key) {
   // With the dart zoom on, every camera runs `delay` seconds late (the same for all, so they stay in sync)
   const delay = outputDelay();
-  const query = `cam=${encodeURIComponent(cam.device_id)}&res=${encodeURIComponent(ctx.settings?.camera_resolution || '720p')}${delay ? `&delay=${delay}` : ''}&t=${Date.now()}`;
+  const query = `cam=${encodeURIComponent(cam.device_id)}&res=${encodeURIComponent(ctx.settings?.camera_resolution || '720p')}${delay ? `&delay=${delay}` : ''}${ctx.demo ? '&preview=1' : ''}&t=${Date.now()}`;
   const retry = () => { if (cameraKey === key) serverCamera(box, cam, title, key); };
   if (ctx.settings?.h264_cameras && h264Supported() && !mjpegOnly.has(cam.device_id)) {
     const video = createLiveCamera(`/api/studio/video?${query}`, {
@@ -211,13 +216,14 @@ export function applyCameras(chroma) {
   const cams = ctx.settings?.cameras || {};
   applyFraming(boxes.board, cams.board || {});
   applyFraming(boxes.player, cams.player || {});
-  const key = JSON.stringify([streamKey(cams.board), streamKey(cams.player), ctx.settings?.camera_resolution, chroma, outputDelay()]);
+  const player = playerShown(cams);
+  const key = JSON.stringify([streamKey(cams.board), player && streamKey(cams.player), ctx.settings?.camera_resolution, chroma, outputDelay()]);
   if (key === cameraKey) return;
   cameraKey = key;
   resetDartZoom();
   stopStreams();
   for (const [slot, title] of [['board', 'Board camera'], ['player', 'Player camera']]) {
-    if (hasCamera(cams[slot])) startCamera(boxes[slot], cams[slot], title, chroma);
+    if (slot === 'player' ? player : hasCamera(cams[slot])) startCamera(boxes[slot], cams[slot], title, chroma);
     else boxes[slot].replaceChildren();
   }
 }

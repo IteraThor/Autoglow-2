@@ -432,6 +432,7 @@ impl Tournaments {
             "role": role,
             "overlay": overlay,
             "casual_on": casual_on,
+            "player_cam": crate::player_camera::view(),
             "casual": casual,
             "node": {"id": g.node_id, "name": g.node_name},
             "tournament": tournament,

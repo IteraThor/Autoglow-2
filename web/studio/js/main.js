@@ -498,6 +498,11 @@ async function poll() {
   if (demoFeed) state = { ...demoFeed.current(), cue: state?.cue ?? null };
   if (state) {
     if (!demoFeed) onDarts(state.darts, state.server_time);
+    if (!ctx.demo && !!state.player_camera !== ctx.playerCamera) {
+      ctx.playerCamera = !!state.player_camera;
+      applyCameras(CHROMA);
+      showLayout(ctx.settings?.layout || 'split');
+    }
     const delay = outputDelay();
     if (delay > 0) {
       if (!showcaseKey) handleCue(state.cue);

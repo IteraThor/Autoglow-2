@@ -231,6 +231,8 @@ pub async fn state(State(s): State<S>, req: Req) -> ApiResult {
     let zoom = settings.get("dart_zoom").and_then(|d| d.get("enabled")) == Some(&json!(true));
     board.insert("darts".into(), json!(if zoom { s.darts.recent() } else { Vec::new() }));
     board.insert("server_time".into(), json!(studio::roundn(wall(), 3)));
+    // The lobby's switch (player_camera.rs): the output leaves the player camera out while it is off
+    board.insert("player_camera".into(), json!(crate::player_camera::is_on()));
     let mut o = crate::obj! {"status" => "ok"};
     o.extend(board);
     ok(Value::Object(o))
@@ -436,6 +438,9 @@ pub async fn auto_camera_picture(State(s): State<S>, req: Req) -> ApiResult {
     ok(json!({"status": "ok", "controls": saved, "look": look, "face": out.face, "summary": out.summary, "notes": out.notes}))
 }
 
+/// The Studio output's player camera while the lobby's switch is off (cameras.js knows this text)
+const PLAYER_CAMERA_OFF: &str = "Player camera is off";
+
 fn parse_delay(req: &Req) -> f64 {
     req.q("delay").and_then(|d| d.parse::<f64>().ok()).filter(|d| d.is_finite()).map(|d| d.max(0.0).min(MAX_DELAY)).unwrap_or(0.0)
 }
@@ -454,6 +459,10 @@ pub async fn camera_stream(State(s): State<S>, req: Req) -> ApiResult {
     let res = req.q("res").filter(|r| !r.is_empty()).map(str::to_string).unwrap_or_else(|| py_str(&settings["camera_resolution"]));
     let cam_id = req.q_or("cam", "").to_string();
     let fps = settings["relay_fps"].as_i64().unwrap_or(15);
+    let gated = crate::player_camera::gated(&cam_id, req.q("preview") == Some("1"));
+    if gated && !crate::player_camera::is_on() {
+        return Err(AppError::unavailable(PLAYER_CAMERA_OFF));
+    }
     let src = match s.cameras.acquire(&cam_id, &res, fps, s.studio.saved_controls(&cam_id)) {
         Ok(src) => src,
         Err(AcquireError::NotFound) => return Err(AppError::not_found("Camera not found")),
@@ -479,8 +488,12 @@ pub async fn camera_stream(State(s): State<S>, req: Req) -> ApiResult {
         }
     }
     let guard = Guard(Arc::clone(&s.cameras), Arc::clone(&src));
-    let stream = futures_util::stream::unfold((Some((seq, frame)), guard, delay), |(next, g, delay)| async move {
+    let stream = futures_util::stream::unfold((Some((seq, frame)), guard, delay), move |(next, g, delay)| async move {
         let (seq, frame) = next?;
+        // The lobby's player camera switch went off (player_camera.rs): end the stream
+        if gated && !crate::player_camera::is_on() {
+            return None;
+        }
         let part = mjpeg_part(&frame);
         // A slow viewer simply gets fewer frames: always the newest one, never a backlog
         let after = if delay > 0.0 { g.1.delayed_frame(seq, delay, STREAM_FRAME_TIMEOUT).await } else { g.1.next_frame(g.1.seq(), STREAM_FRAME_TIMEOUT).await };
@@ -527,6 +540,10 @@ pub async fn camera_video(State(s): State<S>, req: Req) -> ApiResult {
     let cam_id = req.q_or("cam", "").to_string();
     let res = req.q("res").filter(|r| !r.is_empty()).map(str::to_string).unwrap_or_else(|| py_str(&settings["camera_resolution"]));
     let delay = parse_delay(&req);
+    let gated = crate::player_camera::gated(&cam_id, req.q("preview") == Some("1"));
+    if gated && !crate::player_camera::is_on() {
+        return Err(AppError::unavailable(PLAYER_CAMERA_OFF));
+    }
     let c = s.video.get(&cam_id, &res, settings["relay_fps"].as_i64().unwrap_or(15), s.studio.saved_controls(&cam_id), delay);
     let viewer = c.add_viewer();
     if !c.wait_ready(FIRST_FRAME_TIMEOUT + delay + 5.0).await {
@@ -545,9 +562,12 @@ pub async fn camera_video(State(s): State<S>, req: Req) -> ApiResult {
     }
     let g = Guard(Arc::clone(&s.video), Arc::clone(&c), Some(viewer));
     let first = bytes::Bytes::from(init.map(|i| (*i).clone()).unwrap_or_default());
-    let stream = futures_util::stream::unfold((Some(first), g), |(first, mut g)| async move {
+    let stream = futures_util::stream::unfold((Some(first), g), move |(first, mut g)| async move {
         if let Some(f) = first {
             return Some((Ok::<_, std::io::Error>(f), (None, g)));
+        }
+        if gated && !crate::player_camera::is_on() {
+            return None;
         }
         let rx = &mut g.2.as_mut()?.rx;
         let frag = rx.recv().await.flatten()?;

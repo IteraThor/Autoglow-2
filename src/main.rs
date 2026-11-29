@@ -27,6 +27,7 @@ mod look;
 mod legacy_cleanup;
 mod models;
 mod overlay;
+mod player_camera;
 mod py;
 mod pyrandom;
 mod routes;
@@ -295,6 +296,7 @@ async fn run() {
         tournaments,
         club,
     });
+    tokio::spawn(player_camera::run(Arc::clone(&state)));
     let app = server::build_router(Arc::clone(&state)).into_make_service_with_connect_info::<SocketAddr>();
 
     let v4 = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {

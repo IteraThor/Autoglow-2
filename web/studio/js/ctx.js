@@ -2,7 +2,9 @@
 
 export const ctx = {
   settings: null,   // /api/studio (players, cameras, overlay options)
-  demo: false
+  demo: false,
+  // The lobby's "Player camera" switch (/api/studio/state › player_camera); the demo and the editor always show it
+  playerCamera: false
 };
 
 export function el(tag, cls, text) {

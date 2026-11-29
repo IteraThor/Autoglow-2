@@ -51,7 +51,9 @@
   var ctx = {
     settings: null,
     // /api/studio (players, cameras, overlay options)
-    demo: false
+    demo: false,
+    // The lobby's "Player camera" switch (/api/studio/state › player_camera); the demo and the editor always show it
+    playerCamera: false
   };
   function el(tag, cls, text) {
     const node = document.createElement(tag);
@@ -1377,10 +1379,15 @@ void main() {
     blurCanvas = canvas;
   }
   var hasCamera = (cam) => !!cam && ((cam.kind === "server" || cam.kind === "device") && !!cam.device_id || cam.kind === "url" && !!cam.url);
+  var playerSwitched = (cams) => {
+    var _a, _b;
+    return ((_a = cams.player) == null ? void 0 : _a.kind) === "server" && cams.player.device_id !== ((_b = cams.board) == null ? void 0 : _b.device_id);
+  };
+  var playerShown = (cams) => hasCamera(cams.player) && (ctx.demo || ctx.playerCamera || !playerSwitched(cams));
   function camerasInUse() {
     var _a;
     const cams = ((_a = ctx.settings) == null ? void 0 : _a.cameras) || {};
-    const board3 = hasCamera(cams.board), player = hasCamera(cams.player);
+    const board3 = hasCamera(cams.board), player = playerShown(cams);
     return board3 && player ? "both" : board3 ? "board" : player ? "player" : "none";
   }
   function fitLayout(layout) {
@@ -1436,7 +1443,7 @@ void main() {
   function serverCamera(box, cam, title, key2) {
     var _a, _b;
     const delay = outputDelay();
-    const query = `cam=${encodeURIComponent(cam.device_id)}&res=${encodeURIComponent(((_a = ctx.settings) == null ? void 0 : _a.camera_resolution) || "720p")}${delay ? `&delay=${delay}` : ""}&t=${Date.now()}`;
+    const query = `cam=${encodeURIComponent(cam.device_id)}&res=${encodeURIComponent(((_a = ctx.settings) == null ? void 0 : _a.camera_resolution) || "720p")}${delay ? `&delay=${delay}` : ""}${ctx.demo ? "&preview=1" : ""}&t=${Date.now()}`;
     const retry = () => {
       if (cameraKey === key2) serverCamera(box, cam, title, key2);
     };
@@ -1560,13 +1567,14 @@ void main() {
     const cams = ((_a = ctx.settings) == null ? void 0 : _a.cameras) || {};
     applyFraming(boxes.board, cams.board || {});
     applyFraming(boxes.player, cams.player || {});
-    const key2 = JSON.stringify([streamKey(cams.board), streamKey(cams.player), (_b = ctx.settings) == null ? void 0 : _b.camera_resolution, chroma, outputDelay()]);
+    const player = playerShown(cams);
+    const key2 = JSON.stringify([streamKey(cams.board), player && streamKey(cams.player), (_b = ctx.settings) == null ? void 0 : _b.camera_resolution, chroma, outputDelay()]);
     if (key2 === cameraKey) return;
     cameraKey = key2;
     resetDartZoom();
     stopStreams();
     for (const [slot, title] of [["board", "Board camera"], ["player", "Player camera"]]) {
-      if (hasCamera(cams[slot])) startCamera(boxes[slot], cams[slot], title, chroma);
+      if (slot === "player" ? player : hasCamera(cams[slot])) startCamera(boxes[slot], cams[slot], title, chroma);
       else boxes[slot].replaceChildren();
     }
   }
@@ -3253,7 +3261,7 @@ void main() {
   }
   setInterval(flushDelayed, 50);
   async function poll() {
-    var _a;
+    var _a, _b;
     let state = null;
     try {
       const res = await fetch(`/api/studio/state${ctx.demo ? "?demo=1" : ""}`, { cache: "no-store" });
@@ -3263,6 +3271,11 @@ void main() {
     if (demoFeed) state = __spreadProps(__spreadValues({}, demoFeed.current()), { cue: (_a = state == null ? void 0 : state.cue) != null ? _a : null });
     if (state) {
       if (!demoFeed) onDarts(state.darts, state.server_time);
+      if (!ctx.demo && !!state.player_camera !== ctx.playerCamera) {
+        ctx.playerCamera = !!state.player_camera;
+        applyCameras(CHROMA);
+        showLayout(((_b = ctx.settings) == null ? void 0 : _b.layout) || "split");
+      }
       const delay = outputDelay();
       if (delay > 0) {
         if (!showcaseKey) handleCue(state.cue);
