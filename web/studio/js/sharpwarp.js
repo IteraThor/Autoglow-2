@@ -20,6 +20,7 @@
 // The canvas sits in the picture's place and takes the same framing transform (zoom, pan, rotation,
 // mirror, dart zoom) minus the warp. Without WebGL, or for a camera from another site, the CSS warp stays.
 
+import { LITE } from './lite.js';
 import { MEDIA_SELECTOR } from './livecam.js';
 import { FRAG_TONE_BASE, FRAG_TONE_BLUR, FRAG_LOOK, TONE_WIDTH, lookParams } from './look.js';
 
@@ -335,7 +336,8 @@ let loopOn = false;
 // canvas draws the picture (with the look, when there is one).
 export function setSharpWarp(box, media, m, sharpen, look) {
   const st = box._sharp || (box._sharp = {});
-  const want = !!(media && !st.failed && ((m && sharpen > 0) || look));
+  // Light mode: the CSS warp only (each camera's WebGL passes take over 60 MB of graphics memory)
+  const want = !!(media && !LITE && !st.failed && ((m && sharpen > 0) || look));
   if (want && !m) m = IDENTITY;
   const hinv = want ? invert(m) : null;
   if (!hinv) {

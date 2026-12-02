@@ -1211,3 +1211,13 @@ img.avatar { object-fit: contain; }
 /* The Studio page's preview: a text under the pointer can be clicked to change it */
 .text-hover { outline: 3px dashed rgba(255, 212, 0, 0.8) !important; outline-offset: 4px; border-radius: 4px; }
 body.edit-hover { cursor: pointer; }
+
+/* --- Light mode (js/lite.js): weak TVs ---------------------------------------------------------------
+   No filter on the blurred fill, no blurred picture shadows, no endless animations; cameras cut instead of sliding (clip-path) */
+.lite .cam { transition: none; }
+.lite .cam-fill { filter: none; opacity: 0.5; }
+.lite .sp-pic img,
+.lite .intro-pic img,
+.lite .mc-pic img { filter: none; }
+.lite .visit .nine,
+.lite .bo-row.active .bo-badge { animation: none; }

@@ -9,7 +9,7 @@
 export const MEDIA_SELECTOR = ':scope > img, :scope > video, :scope > canvas.cam-live';
 
 // The worker is built for old TV browsers too (build-tv.sh)
-const workerUrl = '/studio/js/camera-worker.bundle.js?v=2';
+const workerUrl = '/studio/js/camera-worker.bundle.js?v=3';
 
 // Frames are VideoFrames (H.264) or ImageBitmaps (MJPEG)
 const frameW = f => f.displayWidth ?? f.width;
@@ -23,7 +23,7 @@ const FIRST_FRAME_MS = 15000;
 // H.264 needs WebCodecs (the worker checks the stream's exact codec)
 export const h264Supported = () => typeof VideoDecoder !== 'undefined';
 
-export function createLiveCamera(url, { format = 'mjpeg', onError, onEnded } = {}) {
+export function createLiveCamera(url, { format = 'mjpeg', pace = null, onError, onEnded } = {}) {
   // The lag readout (?debug=1, lagmeter.js) reads these: frames shown with their stamps, bytes read
   const lag = { format, samples: [], bytes: 0, dropped: 0 };
   const canvas = document.createElement('canvas');
@@ -115,7 +115,10 @@ export function createLiveCamera(url, { format = 'mjpeg', onError, onEnded } = {
       giveUp();
     }
   };
-  worker.postMessage({ type: 'open', url, format });
+  worker.postMessage({ type: 'open', url, format, pace });
+
+  // Light mode: how often and how large this camera is needed right now ({ interval, width })
+  canvas.setPace = p => { if (!closed) worker.postMessage({ type: 'pace', pace: p }); };
 
   // Stop reading (AutoGlow lets go of the camera when nobody watches) and free the frames
   canvas.closeStream = () => {

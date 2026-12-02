@@ -6,8 +6,9 @@ import { applyFraming } from './framing.js';
 import { drawSoft, isReady, setMedia } from './fill.js';
 import { outputDelay, resetDartZoom } from './darts.js';
 import { createLiveCamera, h264Supported, MEDIA_SELECTOR } from './livecam.js';
+import { LITE } from './lite.js';
 
-const BLUR_MS = 150;
+const BLUR_MS = LITE ? 1000 : 150;
 const LAYOUTS = ['split', 'board', 'player'];
 
 let camsBox = null;
@@ -52,7 +53,33 @@ export function setLayout(layout) {
   const use = camerasInUse();
   if (camsBox.dataset.layout !== name) camsBox.dataset.layout = name;
   if (camsBox.dataset.cams !== use) camsBox.dataset.cams = use;
+  applyPace();
   return name;
+}
+
+// Light mode: what each camera is needed for right now. Behind the idle screen or a card: a picture a
+// second; the small corner picture: small and calm; else as much as the TV manages, zoomed in with more
+// pixels
+let onAir = false;
+function paceOf(slot) {
+  const layout = camsBox.dataset.layout;
+  if (!onAir) return { interval: 1000, width: 640 };
+  if (layout !== 'split' && layout !== slot) return { interval: 200, width: 640 };
+  return { interval: 66, width: Math.min(1280, Math.round(960 * Math.max(1, Number(ctx.settings?.cameras?.[slot]?.zoom) || 1))) };
+}
+
+function applyPace() {
+  if (!LITE) return;
+  for (const slot of ['board', 'player']) {
+    const live = boxes[slot].querySelector('canvas.cam-live');
+    if (live) live.setPace(paceOf(slot));
+  }
+}
+
+// Whether the scene on screen shows the cameras themselves (main.js)
+export function setOnAir(on) {
+  onAir = on;
+  applyPace();
 }
 
 function emptyCam(box, title, note, action) {
@@ -123,8 +150,9 @@ function serverCamera(box, cam, title, key) {
     setMedia(box, video);
     return;
   }
-  const url = `/api/studio/stream?${query}`;
+  const url = `/api/studio/frame?${query}`;
   const canvas = createLiveCamera(url, {
+    pace: LITE ? paceOf(box === boxes.board ? 'board' : 'player') : null,
     onError: (reason, status) => showError(reason, status),
     // AutoGlow restarted or the camera went away: connect again while it is still the chosen one
     onEnded: () => { canvas.closeStream(); reportCameraProblem(title, 'Stream ended or stalled', 'ended'); setTimeout(retry, 1000); }

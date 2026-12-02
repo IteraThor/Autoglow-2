@@ -207,6 +207,7 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
         .route("/api/studio/raw", get(studio_routes::raw))
         .route("/api/studio/cameras", get(studio_routes::list_cameras))
         .route("/api/studio/stream", get(studio_routes::camera_stream))
+        .route("/api/studio/frame", get(studio_routes::camera_frame))
         .route("/api/studio/video", get(studio_routes::camera_video))
         .route("/api/studio/output-log", post(studio_routes::output_log))
         .route("/api/studio/clock", get(studio_routes::clock))

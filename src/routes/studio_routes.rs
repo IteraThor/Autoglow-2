@@ -506,6 +506,49 @@ pub async fn camera_stream(State(s): State<S>, req: Req) -> ApiResult {
     Ok(r)
 }
 
+/// One picture of a camera (?cam=<id>&res=720p&after=<seq>[&delay=s]): the newest one after `after`, as
+/// soon as there is one. A screen asks for the next when it is ready for it, so a slow TV or network gets
+/// fewer pictures but never old ones; a running stream (above) fills the network buffers and lags seconds.
+pub async fn camera_frame(State(s): State<S>, req: Req) -> ApiResult {
+    let settings = s.studio.cached_settings();
+    let cam_id = req.q_or("cam", "").to_string();
+    let res = req.q("res").filter(|r| !r.is_empty()).map(str::to_string).unwrap_or_else(|| py_str(&settings["camera_resolution"]));
+    if crate::player_camera::gated(&cam_id, req.q("preview") == Some("1")) && !crate::player_camera::is_on() {
+        return Err(AppError::unavailable(PLAYER_CAMERA_OFF));
+    }
+    let src = s
+        .cameras
+        .acquire(&cam_id, &res, settings["relay_fps"].as_i64().unwrap_or(15), s.studio.saved_controls(&cam_id))
+        .map_err(|_| AppError::not_found("Camera not found"))?;
+    struct Guard(Arc<cam::CameraHub>, Arc<cam::FrameSource>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            self.0.release(&self.1);
+        }
+    }
+    let _guard = Guard(Arc::clone(&s.cameras), Arc::clone(&src));
+    // A number from before the camera was opened again counts from the start
+    let after = req.q("after").and_then(|a| a.parse::<u64>().ok()).filter(|a| *a <= src.seq()).unwrap_or(0);
+    let delay = parse_delay(&req);
+    let frame = if delay > 0.0 {
+        src.keep_history(delay);
+        src.delayed_frame(after, delay, delay + FIRST_FRAME_TIMEOUT).await
+    } else {
+        src.next_frame(after, FIRST_FRAME_TIMEOUT).await
+    };
+    let Some((seq, frame)) = frame else {
+        let e = src.error();
+        return Err(AppError::unavailable(if e.is_empty() { "The camera sends no picture".to_string() } else { e }));
+    };
+    let mut r = Response::new(Body::from((*frame).clone()));
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert("x-seq", HeaderValue::from(seq));
+    h.insert("x-sent", HeaderValue::from(crate::studio_video::unix_ms()));
+    Ok(r)
+}
+
 /// This computer's clock (Unix ms): the live page's lag readout lines its own clock up with it
 pub async fn clock() -> ApiResult {
     ok(json!({"now": crate::studio_video::unix_ms()}))

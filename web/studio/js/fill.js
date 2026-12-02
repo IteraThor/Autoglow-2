@@ -4,9 +4,10 @@
 // picture already on screen into a small canvas, so there is no second stream and little work for TVs.
 
 import { MEDIA_SELECTOR } from './livecam.js';
+import { LITE } from './lite.js';
 
 // The fill is blurred and dark: a few updates a second are enough (each one copies the whole picture)
-const FILL_MS = 400;
+const FILL_MS = LITE ? 2000 : 400;
 
 // The picture is first drawn tiny (averaging it: a strong blur for free), then softened into the
 // target canvas; stretched to the frame it stays smooth, without a visible pixel grid

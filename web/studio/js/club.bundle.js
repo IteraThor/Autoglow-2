@@ -17,6 +17,17 @@
       return o;
     };
   }
+  if (!Promise.prototype.finally) {
+    Object.defineProperty(Promise.prototype, "finally", {
+      configurable: true,
+      writable: true,
+      value(fn) {
+        return this.then((v) => Promise.resolve(fn()).then(() => v), (e) => Promise.resolve(fn()).then(() => {
+          throw e;
+        }));
+      }
+    });
+  }
   if (!Element.prototype.replaceChildren) {
     Element.prototype.replaceChildren = function() {
       while (this.firstChild) this.removeChild(this.firstChild);
@@ -156,6 +167,59 @@
         waiting = null;
       }
     };
+  }
+
+  // js/lite.js
+  var TV = /web0s|webos|netcast|tizen|smart-?tv|hbbtv|bravia|viera|vidaa|android ?tv|google ?tv|\baft[a-z0-9]+\b|crkey|roku/i;
+  var asked = new URLSearchParams(location.search).get("lite");
+  var LITE = asked === "1" || asked !== "0" && TV.test(navigator.userAgent);
+  var MIN_FPS = 18;
+  var SAMPLE_MS = 3e3;
+  var EVERY_MS = 1e4;
+  function startLite(page) {
+    if (LITE) document.documentElement.classList.add("lite");
+    if (LITE || asked === "0" || window.self !== window.top) return;
+    let slow = 0;
+    const sample = () => {
+      if (document.hidden) {
+        setTimeout(sample, EVERY_MS);
+        return;
+      }
+      const t0 = performance.now();
+      let frames = 0;
+      let hidden = false;
+      const onHide = () => {
+        hidden = true;
+      };
+      document.addEventListener("visibilitychange", onHide);
+      const count = () => {
+        frames++;
+        const ms = performance.now() - t0;
+        if (ms < SAMPLE_MS && !hidden) {
+          requestAnimationFrame(count);
+          return;
+        }
+        document.removeEventListener("visibilitychange", onHide);
+        const fps = frames / ms * 1e3;
+        slow = !hidden && fps < MIN_FPS ? slow + 1 : 0;
+        if (slow < 2) {
+          setTimeout(sample, slow ? 0 : EVERY_MS);
+          return;
+        }
+        const go = () => {
+          const q = new URLSearchParams(location.search);
+          q.set("lite", "1");
+          location.replace(`${location.pathname}?${q}`);
+        };
+        fetch("/api/studio/output-log", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ camera: page, message: `Too slow here (${fps.toFixed(1)} fps): light mode`, secure: window.isSecureContext, webcodecs: typeof VideoDecoder !== "undefined" })
+        }).then(go, go);
+      };
+      requestAnimationFrame(count);
+    };
+    setTimeout(sample, 1500);
   }
 
   // js/club-i18n.js
@@ -731,6 +795,7 @@
   var BACK_MS = 5e3;
   var EASE2 = "cubic-bezier(.2, .8, .2, 1)";
   var $ = (id) => document.getElementById(id);
+  startLite("Club Stats");
   var sc = $("sc");
   var query = new URLSearchParams(location.search);
   var preview = query.has("preview");
@@ -830,7 +895,7 @@
     Object.assign(cfg, src);
     const root = document.documentElement;
     root.dataset.theme = cfg.theme;
-    root.classList.toggle("calm", !!cfg.calm);
+    root.classList.toggle("calm", !!cfg.calm || LITE);
     root.classList.toggle("no-pics", cfg.photos === false);
     const hex = /^#?([0-9a-f]{6})$/i.exec(cfg.accent || "");
     if (hex) root.style.setProperty("--accent-rgb", [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16)).join(", "));

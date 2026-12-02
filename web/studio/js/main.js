@@ -3,11 +3,11 @@
 //   -> intro (versus) -> stinger -> live (cameras + scoreboard)
 //   -> leg summary -> ... -> match end (winner + stats) -> idle
 // Scenes can also be cued from AutoGlow › Studio. URL options: ?demo=1 scripted match, ?chroma=green,
-// ?debug=1 camera lag readout (lagmeter.js).
+// ?debug=1 camera lag readout (lagmeter.js), ?lite=1 / ?lite=0 light mode for weak TVs (lite.js).
 
 import './tv-compat.js';
 import { ctx, displayName, t, tn, el, sleep } from './ctx.js';
-import { initCameras, applyCameras, setLayout, setBlur, fitLayout, camerasInUse } from './cameras.js';
+import { initCameras, applyCameras, setLayout, setBlur, setOnAir, fitLayout, camerasInUse } from './cameras.js';
 import { onDarts, outputDelay } from './darts.js';
 import { renderBoard, renderVisit, renderPlayerCard } from './scoreboard.js';
 import { MiniBoard } from './dartboard.js';
@@ -18,6 +18,7 @@ import {
 import { DemoFeed, sampleState, sampleBullOff } from './demo.js';
 import { renderBullOff, resetBullOff, tieView } from './bulloff.js';
 import { startLagMeter } from './lagmeter.js';
+import { startLite } from './lite.js';
 
 const params = new URLSearchParams(location.search);
 ctx.demo = params.get('demo') === '1';
@@ -52,6 +53,7 @@ if (window.self !== window.top) $('hint').hidden = true;
 setTimeout(() => $('hint').classList.add('gone'), 4000);
 if (CHROMA) document.body.dataset.chroma = 'green';
 
+startLite('Studio');
 initCameras($('cams'), $('blur'));
 if (params.get('debug') === '1') startLagMeter();
 const miniBoard = new MiniBoard($('miniBoard'));
@@ -79,6 +81,7 @@ const session = { matchId: null, throws: new Map(), throwIds: new Set(), legStar
 function setScene(name) {
   scene = name;
   stage.dataset.scene = name;
+  setOnAir(name === 'live' || name === 'bulloff');
   if (name === 'idle') {
     startIdle();
     setBlur(ctx.settings?.idle_blur !== false);

@@ -24,13 +24,6 @@
   var received = 0;
   var dropped = 0;
   var bytesRead = 0;
-  function indexOf(buf, len, pattern, from) {
-    outer: for (let i = from; i <= len - pattern.length; i++) {
-      for (let k = 0; k < pattern.length; k++) if (buf[i + k] !== pattern[k]) continue outer;
-      return i;
-    }
-    return -1;
-  }
   var Bytes = class {
     constructor() {
       this.buf = new Uint8Array(1 << 20);
@@ -50,66 +43,60 @@
       this.len -= n;
     }
   };
-  var HEADER_END = [13, 10, 13, 10];
-  var text = new TextDecoder();
-  function mjpegReader() {
-    const bytes = new Bytes();
-    let waiting = null;
-    let waitingLag = null;
-    let decoding = false;
-    const decodeLoop = async () => {
-      if (decoding) return;
-      decoding = true;
+  var pace = null;
+  var REST = 1.5;
+  var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  async function pullFrames(url, fail) {
+    let seq = 0;
+    let sourceWidth = 0;
+    const next = async () => {
+      let res;
       try {
-        while (waiting) {
-          const jpeg = waiting;
-          const lag = waitingLag;
-          waiting = null;
-          try {
-            const frame = await createImageBitmap(
-              new Blob([jpeg], { type: "image/jpeg" }),
-              { premultiplyAlpha: "none", colorSpaceConversion: "none" }
-            );
-            if (lag) lag.decoded = Date.now();
-            self.postMessage({ type: "frame", frame, received, dropped, bytes: bytesRead, lag }, [frame]);
-          } catch (e) {
-          }
-        }
-      } finally {
-        decoding = false;
-      }
-    };
-    return {
-      push(value) {
-        bytes.push(value);
-        const { buf } = bytes;
-        let start = 0;
-        for (; ; ) {
-          const headEnd = indexOf(buf, bytes.len, HEADER_END, start);
-          if (headEnd < 0) break;
-          const head = text.decode(buf.subarray(start, headEnd));
-          const match = /content-length:\s*(\d+)/i.exec(head);
-          if (!match) {
-            start = headEnd + 4;
-            continue;
-          }
-          const body = headEnd + 4;
-          const size = Number(match[1]);
-          if (bytes.len < body + size) break;
-          if (waiting) dropped++;
-          waiting = buf.slice(body, body + size);
-          const sent = /x-sent:\s*(\d+)/i.exec(head);
-          waitingLag = sent ? { sent: Number(sent[1]), encode: 0, queued: 0, arrived: Date.now(), decoded: 0 } : null;
+        res = await fetch(`${url}&after=${seq}`, { cache: "no-store" });
+        if (res.ok) {
+          const blob = await res.blob();
+          seq = Number(res.headers.get("X-Seq")) || 0;
           received++;
-          start = body + size;
+          bytesRead += blob.size;
+          return { blob, lag: { sent: Number(res.headers.get("X-Sent")), encode: 0, queued: 0, arrived: Date.now(), decoded: 0 } };
         }
-        if (start) bytes.consume(start);
-        decodeLoop();
-      },
-      close() {
-        waiting = null;
+      } catch (e) {
+        fail("Camera not reachable", -1);
+        return null;
       }
+      let message = "";
+      try {
+        message = (await res.json()).message || "";
+      } catch (e) {
+      }
+      fail(message, res.status);
+      return null;
     };
+    let coming = next();
+    for (; ; ) {
+      const used = coming;
+      const got = await used;
+      if (!got) return;
+      const started = performance.now();
+      if (!pace) coming = next();
+      try {
+        const options = { premultiplyAlpha: "none", colorSpaceConversion: "none" };
+        if (pace && sourceWidth > pace.width * 1.2) {
+          options.resizeWidth = pace.width;
+          options.resizeQuality = "low";
+        }
+        const frame = await createImageBitmap(got.blob, options);
+        if (!options.resizeWidth) sourceWidth = frame.width;
+        got.lag.decoded = Date.now();
+        self.postMessage({ type: "frame", frame, received, dropped, bytes: bytesRead, lag: got.lag }, [frame]);
+      } catch (e) {
+      }
+      if (pace) {
+        const worked = performance.now() - started;
+        await wait(Math.max(pace.interval - worked, worked * REST));
+        if (coming === used) coming = next();
+      }
+    }
   }
   var MAX_DECODE_QUEUE = 4;
   function boxHeader(buf, at, len) {
@@ -234,6 +221,10 @@
   }
   async function open(url, format) {
     close();
+    if (format !== "h264") {
+      pullFrames(url, (message, status) => self.postMessage({ type: "error", message, status }));
+      return;
+    }
     const ctrl = new AbortController();
     controller = ctrl;
     let failed = false;
@@ -259,11 +250,11 @@
       fail(message, res.status);
       return;
     }
-    if (format === "h264" && typeof VideoDecoder === "undefined") {
+    if (typeof VideoDecoder === "undefined") {
       fail("This browser has no video decoder (WebCodecs)", 415);
       return;
     }
-    const reader = format === "h264" ? h264Reader(res.headers.get("X-Codec") || "avc1.640028", fail) : mjpegReader();
+    const reader = h264Reader(res.headers.get("X-Codec") || "avc1.640028", fail);
     ctrl.signal.addEventListener("abort", () => reader.close());
     const body = res.body.getReader();
     try {
@@ -283,7 +274,10 @@
     controller = null;
   }
   self.onmessage = ({ data }) => {
-    if ((data == null ? void 0 : data.type) === "open") open(data.url, data.format || "mjpeg");
+    if ((data == null ? void 0 : data.type) === "open") {
+      pace = data.pace || null;
+      open(data.url, data.format || "mjpeg");
+    } else if ((data == null ? void 0 : data.type) === "pace") pace = data.pace;
     else if ((data == null ? void 0 : data.type) === "close") close();
   };
 })();

@@ -10,6 +10,7 @@
 import './tv-compat.js';
 import { patch, reset } from './tournament-dom.js';
 import { makeTicker } from './tournament-ticker.js';
+import { LITE, startLite } from './lite.js';
 import { setLang, t, fmt, clock as clockText, today } from './club-i18n.js';
 import { paintHeat } from './club-board.js';
 import * as S from './club-scenes.js';
@@ -20,6 +21,7 @@ const ROSTER_MS = 30000;
 const BACK_MS = 5000;
 const EASE = 'cubic-bezier(.2, .8, .2, 1)';
 const $ = id => document.getElementById(id);
+startLite('Club Stats');
 const sc = $('sc');
 const query = new URLSearchParams(location.search);
 const preview = query.has('preview');
@@ -77,7 +79,7 @@ function resolveCfg() {
   Object.assign(cfg, src);
   const root = document.documentElement;
   root.dataset.theme = cfg.theme;
-  root.classList.toggle('calm', !!cfg.calm);
+  root.classList.toggle('calm', !!cfg.calm || LITE);
   root.classList.toggle('no-pics', cfg.photos === false);
   const hex = /^#?([0-9a-f]{6})$/i.exec(cfg.accent || '');
   if (hex) root.style.setProperty('--accent-rgb', [0, 2, 4].map(i => parseInt(hex[1].slice(i, i + 2), 16)).join(', '));

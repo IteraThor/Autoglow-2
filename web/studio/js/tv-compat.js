@@ -10,6 +10,13 @@ if (!Array.prototype.flatMap) {
 if (!Object.fromEntries) {
   Object.fromEntries = it => { const o = {}; for (const [k, v] of it) o[k] = v; return o; };
 }
+// Promise.finally: Chrome 63
+if (!Promise.prototype.finally) {
+  Object.defineProperty(Promise.prototype, 'finally', {
+    configurable: true, writable: true,
+    value(fn) { return this.then(v => Promise.resolve(fn()).then(() => v), e => Promise.resolve(fn()).then(() => { throw e; })); }
+  });
+}
 // replaceChildren: Chrome 86
 if (!Element.prototype.replaceChildren) {
   Element.prototype.replaceChildren = function () {

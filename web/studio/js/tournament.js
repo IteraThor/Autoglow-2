@@ -10,12 +10,14 @@ import { derive, esc } from './tournament-model.js';
 import { patch, reset, swap, syncNums, flyWinners } from './tournament-dom.js';
 import * as S from './tournament-scenes.js';
 import { tickerItems, makeTicker } from './tournament-ticker.js';
+import { LITE, startLite } from './lite.js';
 
 const POLL_MS = 1000;
 const ROSTER_MS = 30000;
 const SETTINGS_MS = 3000;
 const $ = id => document.getElementById(id);
 const screen = $('screen');
+startLite('Dashboard');
 
 // What the TVs show, set on the Dashboard page and saved on the server (/api/dashboard). layout:
 // overview (boards left, scene right), boards (a row per board), wall (the scene fills the screen,
@@ -78,7 +80,7 @@ function applyCfg() {
   root.dataset.theme = cfg.theme;
   root.classList.toggle('no-pics', !cfg.photos);
   // Calm: nothing blinks or drifts, scenes cross-fade (tournament-dom.js reads the class too)
-  root.classList.toggle('calm', !!cfg.calm);
+  root.classList.toggle('calm', !!cfg.calm || LITE);
   // The accent as "r, g, b": the looks also use it see-through
   const hex = /^#?([0-9a-f]{6})$/i.exec(cfg.accent || '');
   if (hex) root.style.setProperty('--accent-rgb', [0, 2, 4].map(i => parseInt(hex[1].slice(i, i + 2), 16)).join(', '));

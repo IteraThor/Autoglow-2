@@ -37,6 +37,17 @@
       return o;
     };
   }
+  if (!Promise.prototype.finally) {
+    Object.defineProperty(Promise.prototype, "finally", {
+      configurable: true,
+      writable: true,
+      value(fn) {
+        return this.then((v) => Promise.resolve(fn()).then(() => v), (e) => Promise.resolve(fn()).then(() => {
+          throw e;
+        }));
+      }
+    });
+  }
   if (!Element.prototype.replaceChildren) {
     Element.prototype.replaceChildren = function() {
       while (this.firstChild) this.removeChild(this.firstChild);
@@ -140,9 +151,62 @@
     return (((_a = ctx.settings) == null ? void 0 : _a.players) || []).map((p, index) => ({ index, name: p.name, avatar_url: "", country: p.country }));
   }
 
+  // js/lite.js
+  var TV = /web0s|webos|netcast|tizen|smart-?tv|hbbtv|bravia|viera|vidaa|android ?tv|google ?tv|\baft[a-z0-9]+\b|crkey|roku/i;
+  var asked = new URLSearchParams(location.search).get("lite");
+  var LITE = asked === "1" || asked !== "0" && TV.test(navigator.userAgent);
+  var MIN_FPS = 18;
+  var SAMPLE_MS = 3e3;
+  var EVERY_MS = 1e4;
+  function startLite(page) {
+    if (LITE) document.documentElement.classList.add("lite");
+    if (LITE || asked === "0" || window.self !== window.top) return;
+    let slow = 0;
+    const sample = () => {
+      if (document.hidden) {
+        setTimeout(sample, EVERY_MS);
+        return;
+      }
+      const t0 = performance.now();
+      let frames = 0;
+      let hidden = false;
+      const onHide = () => {
+        hidden = true;
+      };
+      document.addEventListener("visibilitychange", onHide);
+      const count = () => {
+        frames++;
+        const ms2 = performance.now() - t0;
+        if (ms2 < SAMPLE_MS && !hidden) {
+          requestAnimationFrame(count);
+          return;
+        }
+        document.removeEventListener("visibilitychange", onHide);
+        const fps = frames / ms2 * 1e3;
+        slow = !hidden && fps < MIN_FPS ? slow + 1 : 0;
+        if (slow < 2) {
+          setTimeout(sample, slow ? 0 : EVERY_MS);
+          return;
+        }
+        const go = () => {
+          const q = new URLSearchParams(location.search);
+          q.set("lite", "1");
+          location.replace(`${location.pathname}?${q}`);
+        };
+        fetch("/api/studio/output-log", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ camera: page, message: `Too slow here (${fps.toFixed(1)} fps): light mode`, secure: window.isSecureContext, webcodecs: typeof VideoDecoder !== "undefined" })
+        }).then(go, go);
+      };
+      requestAnimationFrame(count);
+    };
+    setTimeout(sample, 1500);
+  }
+
   // js/livecam.js
   var MEDIA_SELECTOR = ":scope > img, :scope > video, :scope > canvas.cam-live";
-  var workerUrl = "/studio/js/camera-worker.bundle.js?v=2";
+  var workerUrl = "/studio/js/camera-worker.bundle.js?v=3";
   var frameW = (f) => {
     var _a;
     return (_a = f.displayWidth) != null ? _a : f.width;
@@ -154,7 +218,7 @@
   var STALL_MS = 8e3;
   var FIRST_FRAME_MS = 15e3;
   var h264Supported = () => typeof VideoDecoder !== "undefined";
-  function createLiveCamera(url, { format = "mjpeg", onError, onEnded } = {}) {
+  function createLiveCamera(url, { format = "mjpeg", pace = null, onError, onEnded } = {}) {
     const lag = { format, samples: [], bytes: 0, dropped: 0 };
     const canvas = document.createElement("canvas");
     canvas.className = "cam-live";
@@ -242,7 +306,10 @@
         giveUp();
       }
     };
-    worker.postMessage({ type: "open", url, format });
+    worker.postMessage({ type: "open", url, format, pace });
+    canvas.setPace = (p) => {
+      if (!closed) worker.postMessage({ type: "pace", pace: p });
+    };
     canvas.closeStream = () => {
       if (closed) return;
       closed = true;
@@ -696,7 +763,7 @@ void main() {
   var loopOn = false;
   function setSharpWarp(box, media, m, sharpen, look) {
     const st = box._sharp || (box._sharp = {});
-    const want = !!(media && !st.failed && (m && sharpen > 0 || look));
+    const want = !!(media && !LITE && !st.failed && (m && sharpen > 0 || look));
     if (want && !m) m = IDENTITY;
     const hinv = want ? invert(m) : null;
     if (!hinv) {
@@ -1228,7 +1295,7 @@ void main() {
   }
 
   // js/fill.js
-  var FILL_MS = 400;
+  var FILL_MS = LITE ? 2e3 : 400;
   var tiny = document.createElement("canvas");
   tiny.width = 32;
   tiny.height = 18;
@@ -1365,7 +1432,7 @@ void main() {
   }
 
   // js/cameras.js
-  var BLUR_MS = 150;
+  var BLUR_MS = LITE ? 1e3 : 150;
   var LAYOUTS = ["split", "board", "player"];
   var camsBox = null;
   var boxes = {};
@@ -1400,7 +1467,27 @@ void main() {
     const use = camerasInUse();
     if (camsBox.dataset.layout !== name) camsBox.dataset.layout = name;
     if (camsBox.dataset.cams !== use) camsBox.dataset.cams = use;
+    applyPace();
     return name;
+  }
+  var onAir = false;
+  function paceOf(slot) {
+    var _a, _b, _c;
+    const layout = camsBox.dataset.layout;
+    if (!onAir) return { interval: 1e3, width: 640 };
+    if (layout !== "split" && layout !== slot) return { interval: 200, width: 640 };
+    return { interval: 66, width: Math.min(1280, Math.round(960 * Math.max(1, Number((_c = (_b = (_a = ctx.settings) == null ? void 0 : _a.cameras) == null ? void 0 : _b[slot]) == null ? void 0 : _c.zoom) || 1))) };
+  }
+  function applyPace() {
+    if (!LITE) return;
+    for (const slot of ["board", "player"]) {
+      const live = boxes[slot].querySelector("canvas.cam-live");
+      if (live) live.setPace(paceOf(slot));
+    }
+  }
+  function setOnAir(on) {
+    onAir = on;
+    applyPace();
   }
   function emptyCam(box, title, note, action) {
     const empty = el("div", "cam-empty");
@@ -1468,8 +1555,9 @@ void main() {
       setMedia(box, video);
       return;
     }
-    const url = `/api/studio/stream?${query}`;
+    const url = `/api/studio/frame?${query}`;
     const canvas = createLiveCamera(url, {
+      pace: LITE ? paceOf(box === boxes.board ? "board" : "player") : null,
       onError: (reason, status) => showError(reason, status),
       // AutoGlow restarted or the camera went away: connect again while it is still the chosen one
       onEnded: () => {
@@ -2820,6 +2908,7 @@ void main() {
   if (window.self !== window.top) $4("hint").hidden = true;
   setTimeout(() => $4("hint").classList.add("gone"), 4e3);
   if (CHROMA) document.body.dataset.chroma = "green";
+  startLite("Studio");
   initCameras($4("cams"), $4("blur"));
   if (params.get("debug") === "1") startLagMeter();
   var miniBoard = new MiniBoard($4("miniBoard"));
@@ -2844,6 +2933,7 @@ void main() {
     var _a;
     scene = name;
     stage.dataset.scene = name;
+    setOnAir(name === "live" || name === "bulloff");
     if (name === "idle") {
       startIdle();
       setBlur(((_a = ctx.settings) == null ? void 0 : _a.idle_blur) !== false);
