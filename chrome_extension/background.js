@@ -253,18 +253,6 @@ async function clubApi(path) {
   return data;
 }
 
-// Coach (coach.js): a member's picture as a data: URL; play.autodarts.com can't load it from 127.0.0.1 itself
-async function clubImage(name) {
-  if (!/^[A-Za-z0-9._-]{1,120}$/.test(name || '')) throw new Error('Unknown picture');
-  const res = await fetch(`${SERVER_URL}/api/studio/images/${name}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const type = res.headers.get('content-type') || 'image/jpeg';
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return `data:${type};base64,${btoa(bin)}`;
-}
-
 // A quick new local player: just a name, through the same route the Players page uses
 async function clubCreate(body) {
   const name = String((body && body.name) || '').trim().slice(0, 60);
@@ -280,12 +268,6 @@ async function clubCreate(body) {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg && msg.type === 'clubCreate') {
     clubCreate(msg.body)
-      .then(data => sendResponse({ ok: true, data }))
-      .catch((err) => sendResponse({ ok: false, error: String(err && err.message || err) }));
-    return true; // Answered asynchronously
-  }
-  if (msg && msg.type === 'clubImage') {
-    clubImage(msg.name)
       .then(data => sendResponse({ ok: true, data }))
       .catch((err) => sendResponse({ ok: false, error: String(err && err.message || err) }));
     return true; // Answered asynchronously

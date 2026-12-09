@@ -292,35 +292,10 @@
   const subtabs = (items, cur, act) => `<div class="subtabs">${items.map(([k, n]) => `<button data-act="${act}" data-v="${k}" class="${String(k) === String(cur) ? 'on' : ''}">${n}</button>`).join('')}</div>`;
   const shortOf = p => p.short || shortName(p.name);
 
-  // --- Pictures: members' photos come through the extension (the page can't load 127.0.0.1) ----
+  // --- Pictures: members' photos (tournament.js asks the extension for them) ---------------------
+  const pics = window.__autoglowPics;
   const avColor = n => `hsl(${[...String(n || '').toLowerCase()].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)} 55% 38%)`;
-  const pics = new Map(); // picture name → data: URL ('' while asking or when it failed)
-  function avatar(p, size = '') {
-    const url = p.image && pics.get(p.image);
-    if (url) return `<span class="av ${size}" style="background-image:url('${url}')"></span>`;
-    return `<span class="av ${size}"${p.image ? ` data-img="${esc(p.image)}"` : ''} style="background-color:${avColor(p.name)}">${esc(initials(p.name))}</span>`;
-  }
-  function showPics() {
-    const put = (name, url) => {
-      for (const el of root.querySelectorAll('[data-img]')) {
-        if (el.dataset.img !== name) continue;
-        el.style.backgroundImage = `url('${url}')`;
-        el.textContent = '';
-        el.removeAttribute('data-img');
-      }
-    };
-    for (const el of root.querySelectorAll('[data-img]')) {
-      const name = el.dataset.img;
-      if (pics.has(name)) { if (pics.get(name)) put(name, pics.get(name)); continue; }
-      pics.set(name, '');
-      try {
-        chrome.runtime.sendMessage({ type: 'clubImage', name }, (r) => {
-          void chrome.runtime.lastError;
-          if (r && r.ok) { pics.set(name, r.data); put(name, r.data); }
-        });
-      } catch { /* extension reloaded: initials stay */ }
-    }
-  }
+  const avatar = (p, size = '') => `<span class="av ${size}"${pics.attrs(p, `background-color:${avColor(p.name)};`)}>${esc(initials(p.name))}</span>`;
 
   // --- Who improved: each member's last weeks against the same time before -------------------
   const WINDOWS = [[28, '4 weeks', 'in the last 4 weeks', 'Last 4 weeks'], [91, '3 months', 'in the last 3 months', 'Last 3 months'], [365, '12 months', 'in the last 12 months', 'Last 12 months']];
@@ -460,7 +435,7 @@
     const st = root.querySelector('.strip');
     st.scrollLeft = left;
     if (fresh) { const on = st.querySelector('.pick.on'); if (on) st.scrollLeft = on.offsetLeft - st.offsetLeft - 40; }
-    showPics();
+    pics.fill(root);
     renderDetail(mine);
   }
 

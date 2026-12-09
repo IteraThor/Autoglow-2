@@ -578,6 +578,14 @@ pub fn image_path(name: &str) -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
+/// A player's picture as a data: address, for pages that can't load it from AutoGlow themselves
+/// (play.autodarts.com gets it through the Bridge extension's club requests)
+pub fn image_data(name: &str) -> Option<String> {
+    use base64::Engine;
+    let b = std::fs::read(image_path(name)?).ok()?;
+    Some(format!("data:{};base64,{}", image_mime(name), base64::engine::general_purpose::STANDARD.encode(b)))
+}
+
 pub fn image_mime(name: &str) -> &'static str {
     match name.rsplit('.').next().unwrap_or("") {
         "png" => "image/png",

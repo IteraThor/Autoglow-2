@@ -276,6 +276,7 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
         .route("/api/club/coach", get(club_routes::coach))
         .route("/api/club/game", get(club_routes::game))
         .route("/api/club/progress", get(club_routes::progress))
+        .route("/api/club/picture", get(club_routes::picture))
         .route("/api/club/leaderboards", get(club_routes::leaderboards))
         .route("/api/club/showcase", get(club_routes::showcase))
         .route("/api/club/unassigned", get(club_routes::unassigned))

@@ -7,6 +7,7 @@
   const STATE_EVERY_MS = 5000;
 
   const { tn, srv, shortName } = window.agI18n;
+  const pics = window.__autoglowPics;
   const tr = window.agI18n.t;
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (v, d = 1) => (typeof v === 'number' && v > 0 ? v.toFixed(d) : '–');
@@ -158,7 +159,7 @@
     const club = state && state.role === 'board' ? tr('the club host {name}', { name: esc(state.club_name || state.address) }) : esc((state && state.node_name) || tr('this PC'));
     const head = `<div class="ph"><div><h1>${tr('Players')}</h1><div class="sub">${tr('Stats from every local game, kept by {club}.', { club })}</div></div>
       <div class="r">${subtabs(periods(), view.period, 'period')}</div></div>`;
-    if (!view.member && data && data.period === view.period) { pg.innerHTML = head + listPage(); return; }
+    if (!view.member && data && data.period === view.period) { pg.innerHTML = head + listPage(); pics.fill(root); return; }
     if (!pg.innerHTML) pg.innerHTML = head + `<div class="card muted">${tr('Loading…')}</div>`;
     let body;
     try {
@@ -172,7 +173,7 @@
     } catch (e) {
       body = `<div class="err">${esc(e.message)}</div>`;
     }
-    if (mine === seq) pg.innerHTML = head + body;
+    if (mine === seq) { pg.innerHTML = head + body; pics.fill(root); }
   }
 
   function listPage() {
@@ -185,7 +186,7 @@
     if (!members.length) return `<div class="card">${tr('No members yet. Add them in AutoGlow under <b>Players</b>.')}</div>`;
     if (!lb.rows) return `<div class="err">${tr('The club host runs an older AutoGlow. Update it to see the players table.')}</div>`;
     const by = Object.fromEntries(lb.rows.map(r => [r.member, r]));
-    const rows = members.map(p => ({ ...(by[p.id] || { games: 0 }), id: p.id, name: p.name, short: p.short || shortName(p.name), nickname: p.nickname || '' }));
+    const rows = members.map(p => ({ ...(by[p.id] || { games: 0 }), id: p.id, name: p.name, short: p.short || shortName(p.name), nickname: p.nickname || '', image: p.image || '' }));
     const col = COLS.find(c => c[0] === view.sort);
     const ranked = r => col && (col[3] === 'rate' ? r.games >= lb.min_games : r[col[0]] > 0);
     const byName = (a, b) => a.name.localeCompare(b.name);
@@ -205,7 +206,7 @@
         const n = ranked(r) ? ++rank : 0;
         const hide = q && ![r.name, r.nickname].some(v => v.toLowerCase().includes(q));
         return `<tr data-act="member" data-v="${esc(r.id)}" data-q="${esc(`${r.name} ${r.nickname}`.toLowerCase())}" tabindex="0" class="${r.games ? '' : 'none'}"${hide ? ' hidden' : ''}>
-          <td class="rk${n && n < 4 ? ` g${n}` : ''}">${n || ''}</td><td><span class="who"><span class="av">${esc(initials(r.name))}</span><b>${esc(r.short)}</b>${r.nickname ? `<small>“${esc(r.nickname)}”</small>` : ''}</span></td>
+          <td class="rk${n && n < 4 ? ` g${n}` : ''}">${n || ''}</td><td><span class="who"><span class="av"${pics.attrs(r)}>${esc(initials(r.name))}</span><b>${esc(r.short)}</b>${r.nickname ? `<small>“${esc(r.nickname)}”</small>` : ''}</span></td>
           ${COLS.map(([k, , f]) => `<td class="${view.sort === k ? 'on' : ''}">${k === 'games' ? r.games : r.games && r[k] > 0 ? esc(f(r[k])) : r.games && k === 't180' ? '0' : '–'}</td>`).join('')}</tr>`;
       }).join('')}</tbody></table></div>
       <div class="note">${tr('Every finished local game counts for the members in it, on any board of the club. Games against a bot don’t count. Average, First 9, Checkout and Win % rank members once they have {n} games.', { n: lb.min_games })}</div>`;
@@ -230,7 +231,7 @@
     // Opponents who are members link to their own profile
     const opp = o => (o.key.startsWith('name:') ? esc(nm(o.name)) : `<a data-act="member" data-v="${esc(o.key)}">${esc(nm(o.name))}</a>`);
     return `<button class="back" data-act="back">← ${tr('All players')}</button>
-      <div class="card" style="margin-bottom:16px"><div class="row" style="gap:16px;margin-bottom:18px"><span class="av big">${esc(initials(p.name))}</span><div><h2 style="margin:0">${esc(nm(p.name))}</h2>${p.nickname ? `<div class="muted">“${esc(p.nickname)}”</div>` : ''}</div><button class="btn sec sm" data-act="coach" data-v="${esc(id)}" style="margin-left:auto">${tr('Coach')}</button></div>
+      <div class="card" style="margin-bottom:16px"><div class="row" style="gap:16px;margin-bottom:18px"><span class="av big"${pics.attrs(p)}>${esc(initials(p.name))}</span><div><h2 style="margin:0">${esc(nm(p.name))}</h2>${p.nickname ? `<div class="muted">“${esc(p.nickname)}”</div>` : ''}</div><button class="btn sec sm" data-act="coach" data-v="${esc(id)}" style="margin-left:auto">${tr('Coach')}</button></div>
         <div class="tiles">${tile(tr('Average'), fmt(t.average, 2))}${tile(tr('First 9'), fmt(t.first9, 2))}${tile(tr('Checkout'), t.checkout_pct ? `${fmt(t.checkout_pct)}%` : '–')}
         ${tile(tr('180s'), t.t180 || 0)}${tile('140+', t.t140 || 0)}${tile(tr('Best checkout'), t.best_checkout || '–')}${tile(tr('Best leg'), t.best_leg ? tr('{n} darts', { n: t.best_leg }) : '–')}${tile(tr('Games'), t.games || 0, t.games ? tr('{wins} won · {pct}%', { wins: t.wins, pct: Math.round(t.win_pct) }) : '')}</div></div>
       <div class="grid2"><div class="card"><h3>${tr('Form')}</h3>${formChart(s.form)}</div>
@@ -414,9 +415,10 @@
       <h2 class="lm-title">${W.add}</h2>
       <div class="lm-body"><input id="lmQ" placeholder="${W.search}" value="${esc(lm.query)}" autocomplete="off"><button class="lm-new" id="lmNew"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>${W.create}</button>${list.length ? list.map(m => {
         const here = inLobby(m), busy = lm.busy === m.id;
-        return `<div class="lm-row"><div class="lm-who"><span class="lm-av">${esc(initials(m.name))}</span><span class="lm-tag"><span>${esc(adName(m))}</span>${m.summary && m.summary.games ? `<small>${tr('{avg} avg', { avg: fmt(m.summary.average) })}</small>` : ''}</span></div>
+        return `<div class="lm-row"><div class="lm-who"><span class="lm-av"${pics.attrs(m)}>${esc(initials(m.name))}</span><span class="lm-tag"><span>${esc(adName(m))}</span>${m.summary && m.summary.games ? `<small>${tr('{avg} avg', { avg: fmt(m.summary.average) })}</small>` : ''}</span></div>
           <button class="lm-btn" data-m="${esc(m.id)}" ${here || lm.busy ? 'disabled' : ''}>${busy ? '…' : here ? W.added : W.addBtn}</button></div>`;
       }).join('') : `<div class="lm-empty">${lm.members.length ? W.none : W.empty}</div>`}</div>`;
+    pics.fill(lobbyRoot);
     if (typing) { const i = lobbyRoot.getElementById('lmQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
   }
 
@@ -509,11 +511,15 @@
       nodes.forEach((n, i) => { n.nodeValue = i ? '' : ' ' + lmWords().local; });
     }
     if (!holder) {
-      const first = document.querySelector('main button[aria-label^="Set handicap for "]');
-      if (first) holder = first.getAttribute('aria-label').slice('Set handicap for '.length);
+      const first = handicapButtons()[0];
+      if (first) holder = HANDICAP.exec(first.getAttribute('aria-label')).slice(1).find(Boolean);
     }
     if (holder) lm.holder = holder;
   }
+
+  /** Each lobby row has a handicap button labelled with the player's name, in English or German */
+  const HANDICAP = /^(?:Set handicap for (.+)|Handicap für (.+) einstellen)$/;
+  const handicapButtons = () => [...document.querySelectorAll('main button[aria-label]')].filter(b => HANDICAP.test(b.getAttribute('aria-label')));
 
   /** A new lobby starts with the account holder already in it. Only when AutoGlow › Settings › Autodarts lobby
    *  says Remove (src/lobby.rs, off by default) the lobby should start empty, so take them out once */
@@ -532,12 +538,42 @@
     }
     if (lm.removeHolder === null) return; // still asking
     if (!lm.removeHolder) { lm.emptied = location.pathname; return; }
-    const rows = [...document.querySelectorAll('main button[aria-label^="Set handicap for "]')].map(b => b.parentElement);
+    const rows = handicapButtons().map(b => b.parentElement);
     if (!rows.length) return; // the lobby has not drawn its players yet
     lm.emptied = location.pathname;
     if (rows.length !== 1) return; // somebody else is already in: not a fresh lobby
     const x = [...rows[0].querySelectorAll('button')].pop();
     if (x && !x.disabled) x.click();
+  }
+
+  /** A club member's photo instead of Autodarts' grey silhouette, e.g. on their guest row in the lobby */
+  function memberPhotos() {
+    const imgs = document.querySelectorAll('img[src*="player-silhouette"], img[data-ag-photo]');
+    if (!imgs.length) return;
+    if (Date.now() - (lm.photosAt || 0) > 60000) { lm.photosAt = Date.now(); loadMembers(); }
+    const byName = new Map(lm.members.filter(m => m.image).map(m => [adName(m).toUpperCase(), m]));
+    for (const img of imgs) {
+      // The player's name sits next to the picture; give up where more than one name is in reach
+      let m = null;
+      for (let el = img.parentElement, i = 0; el && i < 4 && !m; el = el.parentElement, i++) {
+        const found = new Set([...el.querySelectorAll('span')].map(s => s.textContent.trim().toUpperCase()).filter(n => byName.has(n)));
+        if (found.size > 1) break;
+        if (found.size) m = byName.get([...found][0]);
+      }
+      const url = m ? pics.photo(m.image) : '';
+      if (url) {
+        if (img.dataset.agPhoto === m.image) continue;
+        if (!img.dataset.agPhoto) img.dataset.agSrc = img.getAttribute('src');
+        img.dataset.agPhoto = m.image;
+        img.src = url;
+        img.style.objectPosition = 'center';
+      } else if (img.dataset.agPhoto && !m) {
+        // Autodarts drew someone else here: their silhouette again
+        img.src = img.dataset.agSrc;
+        img.style.objectPosition = '';
+        delete img.dataset.agPhoto;
+      }
+    }
   }
 
   /** Show the button between Add player and Add bot while a lobby is on screen; open the menu once per lobby */
@@ -587,6 +623,7 @@
     if (!document.body) return;
     placeNav();
     placeLobby();
+    memberPhotos();
     if (isOpen() !== pageHost.isConnected) sync();
     if (isOpen()) placePage();
   }, 500);

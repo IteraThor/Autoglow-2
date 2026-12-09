@@ -57,6 +57,15 @@ pub async fn progress(State(s): State<S>, req: Req) -> ApiResult {
     view(&s, format!("progress?days={}", days), move || Ok(club.progress(days))).await
 }
 
+/// A member's picture as a data: address (?name=<picture>); on a board the club host's copy
+pub async fn picture(State(s): State<S>, req: Req) -> ApiResult {
+    let name = req.q_or("name", "").to_string();
+    view(&s, format!("picture?name={}", name), move || {
+        crate::studio::image_data(&name).map(|d| json!({"data": d})).ok_or_else(|| "Picture not found".to_string())
+    })
+    .await
+}
+
 pub async fn game(State(s): State<S>, req: Req) -> ApiResult {
     let id = req.q_or("id", "").to_string();
     let club = Arc::clone(&s.club);

@@ -223,6 +223,54 @@
   }
   window.__autoglowMount = { mountPage, unmountPage };
 
+  /**
+   * Members' photos. play.autodarts.com can't load them from 127.0.0.1, so each comes once as a
+   * data: URL through the club requests the extension's background relays (/api/club/picture). picAttrs(member, style) gives an avatar its photo
+   * when it is known, else a marker; fillPics(root) asks for the marked ones and swaps them in.
+   */
+  const picCache = new Map(); // picture name → data: URL ('' while asking, or when it failed)
+  const picRoots = new Set(); // where avatars wait for a photo
+  const photoCss = url => `background:url('${url}') center/cover no-repeat;color:transparent;`;
+  function picAttrs(m, style = '') {
+    const url = m && m.image && picCache.get(m.image);
+    if (url) return ` style="${style}${photoCss(url)}"`;
+    return `${style ? ` style="${style}"` : ''}${m && m.image ? ` data-img="${esc(m.image)}"` : ''}`;
+  }
+  function putPic(name) {
+    const url = picCache.get(name);
+    if (!url) return;
+    for (const r of picRoots) {
+      for (const el of r.querySelectorAll('[data-img]')) {
+        if (el.dataset.img !== name) continue;
+        el.style.cssText += photoCss(url);
+        el.removeAttribute('data-img');
+      }
+    }
+  }
+  function askPic(name) {
+    if (picCache.has(name)) return;
+    picCache.set(name, '');
+    const later = () => setTimeout(() => picCache.delete(name), 30000); // asked again after a while
+    try {
+      chrome.runtime.sendMessage({ type: 'club', path: `picture?name=${encodeURIComponent(name)}` }, (r) => {
+        void chrome.runtime.lastError;
+        if (r && r.ok && r.data && r.data.data) { picCache.set(name, r.data.data); putPic(name); } else later();
+      });
+    } catch { later(); } // extension reloaded: initials stay
+  }
+  function fillPics(root) {
+    picRoots.add(root);
+    for (const el of root.querySelectorAll('[data-img]')) {
+      if (picCache.get(el.dataset.img)) putPic(el.dataset.img); else askPic(el.dataset.img);
+    }
+  }
+  /** The photo's data: URL once it is here, else '' (and it is asked for) */
+  function photo(name) {
+    askPic(name);
+    return picCache.get(name) || '';
+  }
+  window.__autoglowPics = { attrs: picAttrs, fill: fillPics, photo };
+
   /** Read-only club views (members with their stats) */
   function clubApi(path) {
     return new Promise((resolve, reject) => {
