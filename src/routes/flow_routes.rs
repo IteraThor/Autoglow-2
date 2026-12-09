@@ -460,14 +460,15 @@ pub async fn try_look(State(s): State<S>, req: Req) -> ApiResult {
     };
     let kind = non_empty(data.get("kind")).map(py_str).unwrap_or_else(|| "step".into());
     let item = non_empty(data.get("id")).map(py_str).unwrap_or_else(|| "turn".into());
-    let player = safe_int(non_empty(data.get("player")), 0).clamp(0, MAX_PLAYERS as i64 - 1);
+    // "player" is a row of the Player colours list: try exactly that colour, even when it has a name
+    let row = non_empty(data.get("player")).map(|p| safe_int(Some(p), 0).clamp(0, MAX_PLAYERS as i64 - 1) as usize);
     let tg = targets(&s, non_empty(data.get("ip")).map(py_str), opt_int(data.get("segment_id"))?, data.get("segments"))?;
     if tg.is_empty() {
         return Err(AppError::validation("No light strip to try it on. Add a controller in Setup first."));
     }
     s.engine.ensure_streaming().await;
     s.engine.state().lighting_test_active = true;
-    let colour = flow.players[player_colour_index(&[], Some(player), &flow)].color;
+    let colour = flow.players[try_colour_slot(row, &flow)].color;
     let coloured = |e: &EffectConfig, force: bool| -> EffectConfig {
         if force || e.options.as_ref().and_then(|o| o.get("colour_from")) == Some(&json!("player")) {
             EffectConfig { color_primary: colour, ..e.clone() }

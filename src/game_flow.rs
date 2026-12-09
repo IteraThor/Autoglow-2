@@ -377,6 +377,12 @@ pub fn player_colour_index(players: &[String], index: Option<i64>, flow: &GameFl
     free[rank % free.len()]
 }
 
+/// The colour a Try uses: the picked Player colours row as it is (named or not),
+/// otherwise the colour Player 1 of a match would get.
+pub fn try_colour_slot(row: Option<usize>, flow: &GameFlow) -> usize {
+    row.filter(|r| *r < flow.players.len()).unwrap_or_else(|| player_colour_index(&[], Some(0), flow))
+}
+
 /// A flow from the first format (fixed phases, 2 players, edge transitions) in the current model
 pub fn convert_v1_flow(data: &Obj, name: Option<&str>) -> GameFlow {
     let phases: HashMap<String, &Value> = arr(data.get("phases")).iter().filter(|p| p.is_object()).map(|p| (p.get("id").map(py_str).unwrap_or_else(|| "None".into()), p)).collect();

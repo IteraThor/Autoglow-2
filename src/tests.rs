@@ -5,7 +5,7 @@ use crate::autodarts::{read_throw, AutodartsBridge};
 use crate::effects::{blend, render, FireState};
 use crate::flow::{blend_flow, render_flow};
 use crate::flow_catalog::{is_flow_effect, render_effect};
-use crate::game_flow::{create_default_game_flow, player_colour_index, GameFlow};
+use crate::game_flow::{create_default_game_flow, player_colour_index, try_colour_slot, GameFlow};
 use crate::models::*;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -89,6 +89,18 @@ fn player_colours_follow_names_like_python() {
         let roster: Vec<String> = c[0].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
         assert_eq!(player_colour_index(&roster, c[1].as_i64(), &f) as i64, c[2].as_i64().unwrap());
     }
+}
+
+#[test]
+fn try_uses_the_picked_colour_row_even_with_a_name() {
+    let mut f = create_default_game_flow();
+    f.players[0].name = "Sayuri".into();
+    f.players[3].name = "Loki".into();
+    for row in 0..f.players.len() {
+        assert_eq!(try_colour_slot(Some(row), &f), row);
+    }
+    // Try buttons without a row: the first colour without a name, like Player 1 of a match
+    assert_eq!(try_colour_slot(None, &f), 1);
 }
 
 #[test]
