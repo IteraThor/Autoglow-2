@@ -135,7 +135,10 @@ pub async fn security_mw(State(s): State<S>, req: Request, next: Next) -> Respon
     let is_api = path.starts_with("/api/") || path.starts_with("/ws/");
     let m = req.method().clone();
     if is_api && (!(m == Method::GET || m == Method::HEAD || m == Method::OPTIONS) || path.starts_with("/ws/")) {
-        let ext_path = security::EXTENSION_POST_PATHS.contains(&path.as_str()) || path.starts_with(security::EXTENSION_POST_PREFIX);
+        // Players page in Autodarts: also saves a member's player card (POST only, never DELETE)
+        let ext_path = security::EXTENSION_POST_PATHS.contains(&path.as_str())
+            || path.starts_with(security::EXTENSION_POST_PREFIX)
+            || (m == Method::POST && path.starts_with("/api/studio/players/"));
         let from_ext = ext_path && security::bridge_rejection_reason(origin.as_deref(), remote_ip.as_ref()).is_none();
         let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok());
         if security::is_cross_origin(origin.as_deref(), host) && !from_ext {

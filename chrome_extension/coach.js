@@ -341,7 +341,7 @@
   const dirOf = x => (x.c === null ? 'na' : x.c >= LEAST ? 'up' : x.c <= -LEAST ? 'down' : 'same');
   const arrow = c => (c > 0 ? '▲' : c < 0 ? '▼' : '');
 
-  const head = () => `<div class="ph"><div><h1>${tr('Coach')}</h1><div class="sub">${tr('Who improved the most, and where everyone can get better.')}</div></div>
+  const head = () => `<div class="ph"><div><h1>${tr('Coach')}</h1></div>
     <div class="r">${subtabs(WINDOWS.map(w => [w[0], tr(w[1])]), view.days, 'days')}</div></div>`;
 
   function strip(list, sel) {

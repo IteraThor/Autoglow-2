@@ -265,7 +265,29 @@ async function clubCreate(body) {
   return data;
 }
 
+// A member's player card from the Players page: name, the details shown before a game, and a new picture
+// (a data: URL) when one was picked. Every field is sent, as the server blanks the ones left out.
+const CARD_FIELDS = ['alias', 'country', 'nickname', 'club', 'hometown', 'hand', 'dart_weight', 'favourite_double', 'playing_since', 'stat_average', 'stat_180s', 'stat_best_checkout'];
+async function clubEdit(body) {
+  const id = String((body && body.id) || '');
+  if (!/^[a-f0-9]{6,32}$/.test(id)) throw new Error('Unknown player');
+  const form = new FormData();
+  form.append('name', String(body.name || '').trim().slice(0, 60));
+  for (const k of CARD_FIELDS) form.append(k, String((body.fields && body.fields[k]) || '').slice(0, 200));
+  if (typeof body.image === 'string' && body.image.startsWith('data:image/')) form.append('image', await (await fetch(body.image)).blob(), 'picture');
+  const res = await fetch(`${SERVER_URL}/api/studio/players/${id}`, { method: 'POST', body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data.error && data.error.message) || data.message || `HTTP ${res.status}`);
+  return data;
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg && msg.type === 'clubEdit') {
+    clubEdit(msg.body)
+      .then(data => sendResponse({ ok: true, data }))
+      .catch((err) => sendResponse({ ok: false, error: String(err && err.message || err) }));
+    return true; // Answered asynchronously
+  }
   if (msg && msg.type === 'clubCreate') {
     clubCreate(msg.body)
       .then(data => sendResponse({ ok: true, data }))

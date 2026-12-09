@@ -36,7 +36,7 @@
   /* The players table: one row per member, sorted by the picked column */
   .tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.tools #q{width:min(320px,100%)}
   /* New player: a button that becomes a name box */
-  .np-slot{margin-left:auto}.np{display:flex;gap:8px;align-items:center}.np input{width:200px;height:32px;border-radius:8px}
+  .np{display:flex;flex-direction:column;gap:8px}.np input{width:100%;box-sizing:border-box;height:36px;border-radius:8px}.np span{display:flex;gap:8px}.np span .btn{flex:1;min-width:0;padding:0 6px}
   .tw{padding:6px 8px;overflow-x:auto}
   .pt{min-width:760px}.pt th,.pt td{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   .pt th:nth-child(-n+2),.pt td:nth-child(-n+2){text-align:left}
@@ -57,9 +57,11 @@
   td a{color:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:#ffffff40}td a:hover{color:#fff}
   /* The table with a QR card beside it (above it in portrait or on a narrow screen) */
   .pl-wrap{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:16px;align-items:start}
-  .qrc{text-align:center;position:sticky;top:12px}.qrc h3{margin:0 0 2px}.qrc .small{display:block}
+  /* Beside the table: the QR card, and New player under it */
+  .side{position:sticky;top:12px;display:flex;flex-direction:column;gap:10px}.side>.btn{white-space:normal;height:auto;min-height:36px;padding:8px 10px}
+  .qrc{text-align:center}.qrc h3{margin:0 0 2px}.qrc .small{display:block}
   .qrbox{background:#fff;border-radius:10px;padding:4px;margin:10px auto 0;width:100%;max-width:160px}.qrbox svg{display:block;width:100%;height:auto}
-  @media (max-width:1000px),(orientation:portrait){.pl-wrap{grid-template-columns:1fr}.qrc{position:static;display:flex;gap:14px;align-items:center;text-align:left;order:-1}.qrbox{width:120px;flex:none;margin:0}}
+  @media (max-width:1000px),(orientation:portrait){.pl-wrap{grid-template-columns:1fr}.side{position:static;order:-1}.side>.btn{align-self:flex-start}.np{max-width:320px}.qrc{display:flex;gap:14px;align-items:center;text-align:left}.qrbox{width:120px;flex:none;margin:0}}
   `;
 
   // ---------------------------------------------------------------------------
@@ -158,8 +160,7 @@
 
   async function render() {
     const mine = ++seq;
-    const club = state && state.role === 'board' ? tr('the club host {name}', { name: esc(state.club_name || state.address) }) : esc((state && state.node_name) || tr('this PC'));
-    const head = `<div class="ph"><div><h1>${tr('Players')}</h1><div class="sub">${tr('Stats from every local game, kept by {club}.', { club })}</div></div>
+    const head = `<div class="ph"><div><h1>${tr('Players')}</h1></div>
       <div class="r">${subtabs(periods(), view.period, 'period')}</div></div>`;
     if (!view.member && data && data.period === view.period) { pg.innerHTML = head + listPage(); pics.fill(root); return; }
     if (!pg.innerHTML) pg.innerHTML = head + `<div class="card muted">${tr('Loading…')}</div>`;
@@ -180,12 +181,12 @@
 
   function listPage() {
     const qr = joinQr ? `<aside class="card qrc"><div><h3>${tr('Join or edit')}</h3><span class="muted small">${tr('Scan with your phone on the club WiFi to join, or to change your picture and stats.')}</span></div><div class="qrbox" role="img" aria-label="${tr('QR code to join or edit your profile')}">${joinQr.svg}</div></aside>` : '';
-    return `<div class="pl-wrap"><div>${tablePage()}</div>${qr}</div>`;
+    return `<div class="pl-wrap"><div>${tablePage()}</div><div class="side">${qr}${adder()}</div></div>`;
   }
 
   function tablePage() {
     const { members, lb } = data;
-    if (!members.length) return `<div class="card"><p style="margin:0 0 12px">${tr('No members yet.')}</p>${adder()}</div>`;
+    if (!members.length) return `<div class="card">${tr('No members yet.')}</div>`;
     if (!lb.rows) return `<div class="err">${tr('The club host runs an older AutoGlow. Update it to see the players table.')}</div>`;
     const by = Object.fromEntries(lb.rows.map(r => [r.member, r]));
     const rows = members.map(p => ({ ...(by[p.id] || { games: 0 }), id: p.id, name: p.name, short: p.short || shortName(p.name), nickname: p.nickname || '', image: p.image || '' }));
@@ -202,7 +203,7 @@
     const q = view.q.trim().toLowerCase();
     const th = (k, n, tip) => `<th class="${view.sort === k ? 'on' : ''}"${tip ? ` title="${tip}"` : ''}><button data-act="sort" data-v="${k}">${n}${view.sort === k ? (view.flip ? ' ▴' : ' ▾') : ''}</button></th>`;
     let rank = 0;
-    return `<div class="tools"><input id="q" type="search" placeholder="${tr('Search members')}" value="${esc(view.q)}"><span class="muted small">${tn(members.length, '{n} member', '{n} members')} · ${tr('click a column to rank by it')}</span><span class="np-slot">${adder()}</span></div>
+    return `<div class="tools"><input id="q" type="search" placeholder="${tr('Search members')}" value="${esc(view.q)}"><span class="muted small">${tn(members.length, '{n} member', '{n} members')} · ${tr('click a column to rank by it')}</span></div>
       <div class="card tw"><table class="pt"><thead><tr><th></th>${th('name', tr('Player'))}${COLS.map(([k, n, , kind]) => th(k, tr(n), kind === 'rate' ? tr('Ranked after {n} games', { n: lb.min_games }) : kind === 'low' ? tr('Fewest darts in a leg') : '')).join('')}</tr></thead><tbody>
       ${rows.map((r) => {
         const n = ranked(r) ? ++rank : 0;
@@ -226,14 +227,80 @@
       ${form.map((f, i) => `<circle class="dt${f.won ? ' w' : ''}" cx="${x(i)}" cy="${y(f.average)}" r="4.5"><title>${f.average.toFixed(2)} · ${f.won ? tr('won') : tr('lost')} · ${when(f.at)}</title></circle>`).join('')}</svg></div>`;
   }
 
+  /** The player card: name, picture and the details shown before a game, as on the member's phone page */
+  function cardForm(p) {
+    view.card = { id: p.id, alias: p.alias || '', image: '' };
+    const f = (k, label, max, extra = '') => `<label>${label}<input data-f="${k}" value="${esc(p[k] || '')}" maxlength="${max}" autocomplete="off"${extra}></label>`;
+    const hand = ['', 'Right', 'Left'].map(v => `<option value="${v}"${(p.hand || '') === v ? ' selected' : ''}>${v ? tr(v === 'Right' ? 'Right-handed' : 'Left-handed') : '–'}</option>`).join('');
+    return `<div class="card cf" style="margin-bottom:16px">
+      <div class="row" style="gap:16px"><span class="av big" id="cfAv"${pics.attrs(p)}>${esc(initials(p.name))}</span>
+        <label class="btn sec sm">${tr('Choose a photo')}<input id="cfImg" type="file" accept="image/*" hidden></label></div>
+      <div class="ff"><label class="w">${tr('Name')}<input data-f="name" value="${esc(p.name)}" maxlength="60" autocomplete="off"></label>
+        ${f('nickname', tr('Nickname'), 40)}${f('country', tr('Country'), 3, ' placeholder="DE"')}${f('hometown', tr('Hometown'), 60)}${f('club', tr('Club'), 60)}
+        <label>${tr('Throws')}<select data-f="hand">${hand}</select></label>${f('dart_weight', tr('Dart weight (g)'), 10, ' inputmode="decimal"')}
+        ${f('favourite_double', tr('Favourite double'), 10, ' placeholder="D20"')}${f('playing_since', tr('Playing since'), 10, ' inputmode="numeric" placeholder="2019"')}</div>
+      <h3 style="margin:20px 0 0">${tr('Stats on the player card')}</h3>
+      <div class="ff">${f('stat_average', tr('Average'), 10, ' inputmode="decimal"')}${f('stat_180s', tr('180s'), 10, ' inputmode="numeric"')}${f('stat_best_checkout', tr('Best checkout'), 10, ' inputmode="numeric"')}</div>
+      <div class="row" style="justify-content:flex-end;gap:8px;margin-top:18px"><button class="btn sec sm" data-act="edit-cancel">${tr('Cancel')}</button><button class="btn sm" data-act="edit-save">${tr('Save')}</button></div></div>`;
+  }
+
+  /** A picked photo, made small enough to send (the longest side 800 px) */
+  function shrinkPhoto(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 800 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(img.src);
+        resolve(c.toDataURL('image/jpeg', 0.88));
+      };
+      img.onerror = () => reject(new Error(tr('That file is not a picture')));
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
+  async function saveCard() {
+    const c = view.card;
+    if (!c || view.busy) return;
+    const val = k => { const el = root.querySelector(`[data-f="${k}"]`); return el ? el.value.trim() : ''; };
+    const name = val('name');
+    if (!name) { toast(tr('Type a name first'), true); return; }
+    const fields = { alias: c.alias };
+    for (const k of ['country', 'nickname', 'club', 'hometown', 'hand', 'dart_weight', 'favourite_double', 'playing_since', 'stat_average', 'stat_180s', 'stat_best_checkout']) fields[k] = val(k);
+    view.busy = true;
+    const btn = root.querySelector('[data-act="edit-save"]');
+    if (btn) { btn.disabled = true; btn.textContent = '…'; }
+    try {
+      await new Promise((resolve, reject) => {
+        try {
+          chrome.runtime.sendMessage({ type: 'clubEdit', body: { id: c.id, name, fields, image: c.image } }, (r) => {
+            if (chrome.runtime.lastError) return reject(new Error(bridgeError(chrome.runtime.lastError.message)));
+            if (r && r.ok) resolve(r.data); else reject(new Error(r ? srv(r.error) : tr('AutoGlow is not reachable')));
+          });
+        } catch { reject(new Error(tr('AutoGlow Bridge was updated. Reload this page.'))); }
+      });
+      view.editing = null;
+      data = null; // the table shows the new name and picture
+      toast(tr('Saved'));
+      render();
+    } catch (e) {
+      toast(e.message, true);
+      if (btn) { btn.disabled = false; btn.textContent = tr('Save'); }
+    }
+    view.busy = false;
+  }
+
   async function memberPage(id) {
     const r = await api(`member?id=${encodeURIComponent(id)}&period=${view.period}`);
     const p = r.player, s = r.stats, t = s.totals;
     const tile = (k, v, h) => `<div class="tile"><small>${k}</small><b>${esc(v)}</b>${h ? `<span>${esc(h)}</span>` : ''}</div>`;
     // Opponents who are members link to their own profile
     const opp = o => (o.key.startsWith('name:') ? esc(nm(o.name)) : `<a data-act="member" data-v="${esc(o.key)}">${esc(nm(o.name))}</a>`);
+    if (view.editing === id) return `<button class="back" data-act="back">← ${tr('All players')}</button>${cardForm(p)}`;
     return `<button class="back" data-act="back">← ${tr('All players')}</button>
-      <div class="card" style="margin-bottom:16px"><div class="row" style="gap:16px;margin-bottom:18px"><span class="av big"${pics.attrs(p)}>${esc(initials(p.name))}</span><div><h2 style="margin:0">${esc(nm(p.name))}</h2>${p.nickname ? `<div class="muted">“${esc(p.nickname)}”</div>` : ''}</div><button class="btn sec sm" data-act="coach" data-v="${esc(id)}" style="margin-left:auto">${tr('Coach')}</button></div>
+      <div class="card" style="margin-bottom:16px"><div class="row" style="gap:16px;margin-bottom:18px"><span class="av big"${pics.attrs(p)}>${esc(initials(p.name))}</span><div><h2 style="margin:0">${esc(nm(p.name))}</h2>${p.nickname ? `<div class="muted">“${esc(p.nickname)}”</div>` : ''}</div><span class="row" style="gap:8px;margin-left:auto"><button class="btn sec sm" data-act="edit" data-v="${esc(id)}">${tr('Edit')}</button><button class="btn sec sm" data-act="coach" data-v="${esc(id)}">${tr('Coach')}</button></span></div>
         <div class="tiles">${tile(tr('Average'), fmt(t.average, 2))}${tile(tr('First 9'), fmt(t.first9, 2))}${tile(tr('Checkout'), t.checkout_pct ? `${fmt(t.checkout_pct)}%` : '–')}
         ${tile(tr('180s'), t.t180 || 0)}${tile('140+', t.t140 || 0)}${tile(tr('Best checkout'), t.best_checkout || '–')}${tile(tr('Best leg'), t.best_leg ? tr('{n} darts', { n: t.best_leg }) : '–')}${tile(tr('Games'), t.games || 0, t.games ? tr('{wins} won · {pct}%', { wins: t.wins, pct: Math.round(t.win_pct) }) : '')}</div></div>
       <div class="grid2"><div class="card"><h3>${tr('Form')}</h3>${formChart(s.form)}</div>
@@ -243,8 +310,8 @@
 
   /** New player: just a name, made the same way as in the lobby's Add local player menu */
   const adder = () => (view.adding
-    ? `<span class="np"><input id="npName" placeholder="${tr('Name')}" maxlength="60" autocomplete="off" value="${esc(view.draft)}"><button class="btn sm" data-act="np-add"${view.busy ? ' disabled' : ''}>${view.busy ? '…' : tr('Add')}</button><button class="btn sec sm" data-act="np-cancel">${tr('Cancel')}</button></span>`
-    : `<button class="btn sm" data-act="np-open">+ ${tr('New player')}</button>`);
+    ? `<div class="np"><input id="npName" placeholder="${tr('Name')}" maxlength="60" autocomplete="off" value="${esc(view.draft)}"><span><button class="btn sm" data-act="np-add"${view.busy ? ' disabled' : ''}>${view.busy ? '…' : tr('Add')}</button><button class="btn sec sm" data-act="np-cancel">${tr('Cancel')}</button></span></div>`
+    : `<button class="btn sm" data-act="np-open">+ ${tr('Add here')}</button>`);
 
   function toast(msg, bad) {
     const el = root.getElementById('toast');
@@ -281,6 +348,9 @@
     const v = el.dataset.v;
     if (el.dataset.act === 'coach') { location.hash = `#autoglow-coach/${encodeURIComponent(v)}`; return; }
     if (el.dataset.act === 'np-add') { createPlayer(); return; }
+    if (el.dataset.act === 'edit-save') { saveCard(); return; }
+    if (el.dataset.act === 'edit') view.editing = v;
+    if (el.dataset.act === 'edit-cancel' || el.dataset.act === 'back' || el.dataset.act === 'member') view.editing = null;
     if (el.dataset.act === 'np-open') { view.adding = true; render(); focusName(); return; }
     if (el.dataset.act === 'np-cancel') { view.adding = false; view.draft = ''; }
     if (el.dataset.act === 'period') view.period = v;
@@ -298,6 +368,13 @@
   // Search hides rows in place, so the box keeps focus while typing
   root.addEventListener('input', (e) => {
     if (e.target.id === 'npName') view.draft = e.target.value;
+    if (e.target.id === 'cfImg' && e.target.files[0] && view.card) {
+      shrinkPhoto(e.target.files[0]).then((url) => {
+        view.card.image = url;
+        const av = root.getElementById('cfAv');
+        if (av) av.style.cssText = `background:url('${url}') center/cover no-repeat;color:transparent;`;
+      }).catch(err => toast(err.message, true));
+    }
     if (e.target.id !== 'q') return;
     view.q = e.target.value;
     const q = view.q.trim().toLowerCase();

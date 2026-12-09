@@ -685,7 +685,7 @@ impl Tournaments {
             } else {
                 t.boards.retain(|b| b.node_id != node);
                 if let Some(tx) = g.peers.remove(node) {
-                    let _ = tx.send(json!({"t": "rejected", "reason": "The host did not let this board join"}).to_string());
+                    let _ = tx.send(json!({"t": "rejected", "reason": "The host removed this board from the tournament"}).to_string());
                 }
             }
             Ok(())

@@ -64,7 +64,7 @@
   .chip.warn{color:var(--yellow)}.chip.blue{color:var(--blue2)}
   /* The header's ⋯ menu, and the host's lines about matches that need a hand */
   .more{position:relative}.menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:190px;padding:6px;display:flex;flex-direction:column;background:var(--drawer,#0a0a23);border-radius:12px;box-shadow:0 0 0 1px rgb(255 255 255 / .12),0 8px 24px #0008}
-  .mi{background:none;border:0;color:#e3e5ea;text-align:left;padding:9px 12px;border-radius:8px;font:600 13px/18px var(--sans);cursor:pointer;white-space:nowrap}.mi:hover{background:rgb(255 255 255 / .08)}.mi.danger{color:#ff8296}
+  .mi{background:none;border:0;color:#e3e5ea;text-align:left;padding:9px 12px;border-radius:8px;font:600 13px/18px var(--sans);cursor:pointer;white-space:nowrap}.mi:hover{background:rgb(255 255 255 / .08)}.mi.danger{color:#ff8296}.mi-sep{border:0;border-top:1px solid rgb(255 255 255 / .1);margin:4px 0}
   .alert{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:10px 12px 10px 18px;border-radius:14px;background:#3a3214}.alert>span{flex:1;min-width:200px}
   .btn.yb{background:var(--yellow);color:#2b2300}
   .subtabs{display:flex;gap:6px;flex-wrap:wrap}.subtabs button{height:32px;padding:0 14px;border-radius:99px;border:0;background:var(--chipbg);color:var(--tab);font:700 13px var(--sans);cursor:pointer}
@@ -937,7 +937,7 @@
 
   function lobbyPage(t) {
     const l = lobbyState(t);
-    return `<div class="ph"><div><input class="title-in" data-l="name" value="${esc(l.name)}" title="${tr('Click to rename')}" maxlength="60"><div class="sub">${tr('Lobby on {name} · boards on your network can join now', { name: esc(data.node.name) })}</div></div>
+    return `<div class="ph"><div><input class="title-in" data-l="name" value="${esc(l.name)}" title="${tr('Click to rename')}" maxlength="60"></div>
         <div class="r"><button class="btn sec sm" data-act="help">${tr('How it works')}</button><button class="btn danger sm" data-act="lcancel">${tr('Close lobby')}</button></div></div>
       <div class="lrules">${rulesLine(l)}</div>
       <div class="lobby">${playersCard(l)}<div class="side"><div class="card" id="lboards">${lobbyBoards(t, true)}</div>${phoneCard(l)}</div></div>
@@ -1094,7 +1094,9 @@
   function hostPage() {
     const t = T();
     if (t.status === 'lobby') return lobbyPage(t);
-    const more = `<button class="mi" data-act="help">${tr('How it works')}</button><button class="mi" data-act="tv">${tr('TV dashboard')}</button><button class="mi danger" data-act="end">${tr('End tournament')}</button>`;
+    // Other boards can be taken out; a match waiting for one goes to another board
+    const kick = t.boards.filter(b => b.node_id !== t.host_node && !b.left).map(b => `<button class="mi danger" data-act="kick" data-node="${esc(b.node_id)}" data-name="${esc(b.name)}">${tr('Remove {name}', { name: esc(b.name) })}</button>`).join('');
+    const more = `<button class="mi" data-act="help">${tr('How it works')}</button><button class="mi" data-act="tv">${tr('TV dashboard')}</button>${kick ? `<hr class="mi-sep">${kick}<hr class="mi-sep">` : ''}<button class="mi danger" data-act="end">${tr('End tournament')}</button>`;
     return pageHead(t, '', `<span class="chip ok"><span class="d"></span>${tr('Hosting')}</span>${viewButtons(t, tab.host)}${moreMenu(more)}`)
       + (tab.host === 'bracket' ? bracketHTML(t) : thisBoard());
   }
@@ -1490,6 +1492,7 @@
       });
     }
     if (a === 'reject') act('approve', { node: el.dataset.node, approve: false });
+    if (a === 'kick' && confirm(tr('Remove {name} from the tournament? A match waiting for it goes to another board.', { name: el.dataset.name }))) act('approve', { node: el.dataset.node, approve: false });
     if (a === 'claim') act('claim', { match: el.dataset.m }, () => { flash(data.role === 'host' ? tr('The match is on this board now') : tr('Asked the host for the match…')); tab.host = 'mine'; tab.board = 'mine'; });
     if (a === 'result') resultDialog(el.dataset.m);
     if (a === 'rwin' || a === 'rleg') {
