@@ -50,6 +50,13 @@ pub async fn coach(State(s): State<S>, req: Req) -> ApiResult {
     view(&s, format!("coach?id={}&period={}", id, period), move || club.coach(&id, &period)).await
 }
 
+/// Who improved or got worse: ?days=28 compares the last 28 days with the 28 before
+pub async fn progress(State(s): State<S>, req: Req) -> ApiResult {
+    let days: i64 = req.q_or("days", "28").parse().unwrap_or(28);
+    let club = Arc::clone(&s.club);
+    view(&s, format!("progress?days={}", days), move || Ok(club.progress(days))).await
+}
+
 pub async fn game(State(s): State<S>, req: Req) -> ApiResult {
     let id = req.q_or("id", "").to_string();
     let club = Arc::clone(&s.club);

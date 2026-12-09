@@ -440,3 +440,28 @@ fn legs_won_and_lost_add_up_overall_and_per_opponent() {
     assert_eq!((iris["games"].as_u64(), iris["wins"].as_u64(), iris["losses"].as_u64()), (Some(3), Some(2), Some(1)));
     assert_eq!((iris["legs_won"].as_i64(), iris["legs_lost"].as_i64()), (Some(4), Some(5)));
 }
+
+#[test]
+fn progress_compares_the_last_days_with_the_days_before() {
+    let now = 100 * 86400;
+    let day = 86400;
+    let games = vec![
+        game_at("a", now - 40 * day, ("THOR", "aaaaaaaaaaaa", 40.0, true), ("IRIS", "bbbbbbbbbbbb", 60.0)),
+        game_at("b", now - 35 * day, ("THOR", "aaaaaaaaaaaa", 42.0, false), ("IRIS", "bbbbbbbbbbbb", 58.0)),
+        game_at("c", now - 10 * day, ("THOR", "aaaaaaaaaaaa", 50.0, true), ("IRIS", "bbbbbbbbbbbb", 50.0)),
+        game_at("d", now - 2 * day, ("THOR", "aaaaaaaaaaaa", 54.0, true), ("IRIS", "bbbbbbbbbbbb", 48.0)),
+        // Too old for a 28-day window and the one before it
+        game_at("e", now - 70 * day, ("THOR", "aaaaaaaaaaaa", 20.0, true), ("IRIS", "bbbbbbbbbbbb", 90.0)),
+    ];
+    let v = coach::progress(&games, &members(), now, 28);
+    let row = |m: &str| v["rows"].as_array().unwrap().iter().find(|r| r["member"] == m).unwrap().clone();
+    let thor = row("aaaaaaaaaaaa");
+    assert_eq!((thor["before"]["games"].as_u64(), thor["now"]["games"].as_u64()), (Some(2), Some(2)));
+    assert_eq!((thor["before"]["average"].as_f64(), thor["now"]["average"].as_f64()), (Some(41.0), Some(52.0)));
+    assert_eq!(row("bbbbbbbbbbbb")["now"]["average"].as_f64(), Some(49.0));
+    // Thor won both games in the window: his rating went up
+    assert!(thor["rating"]["now"].as_f64().unwrap() > thor["rating"]["before"].as_f64().unwrap());
+    let form = thor["form"].as_array().unwrap();
+    assert_eq!(form.len(), 4);
+    assert_eq!((form[0][2].as_bool(), form[3][2].as_bool()), (Some(false), Some(true)));
+}

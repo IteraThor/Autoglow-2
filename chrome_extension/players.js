@@ -230,7 +230,7 @@
     // Opponents who are members link to their own profile
     const opp = o => (o.key.startsWith('name:') ? esc(nm(o.name)) : `<a data-act="member" data-v="${esc(o.key)}">${esc(nm(o.name))}</a>`);
     return `<button class="back" data-act="back">← ${tr('All players')}</button>
-      <div class="card" style="margin-bottom:16px"><div class="row" style="gap:16px;margin-bottom:18px"><span class="av big">${esc(initials(p.name))}</span><div><h2 style="margin:0">${esc(nm(p.name))}</h2>${p.nickname ? `<div class="muted">“${esc(p.nickname)}”</div>` : ''}</div></div>
+      <div class="card" style="margin-bottom:16px"><div class="row" style="gap:16px;margin-bottom:18px"><span class="av big">${esc(initials(p.name))}</span><div><h2 style="margin:0">${esc(nm(p.name))}</h2>${p.nickname ? `<div class="muted">“${esc(p.nickname)}”</div>` : ''}</div><button class="btn sec sm" data-act="coach" data-v="${esc(id)}" style="margin-left:auto">${tr('Coach')}</button></div>
         <div class="tiles">${tile(tr('Average'), fmt(t.average, 2))}${tile(tr('First 9'), fmt(t.first9, 2))}${tile(tr('Checkout'), t.checkout_pct ? `${fmt(t.checkout_pct)}%` : '–')}
         ${tile(tr('180s'), t.t180 || 0)}${tile('140+', t.t140 || 0)}${tile(tr('Best checkout'), t.best_checkout || '–')}${tile(tr('Best leg'), t.best_leg ? tr('{n} darts', { n: t.best_leg }) : '–')}${tile(tr('Games'), t.games || 0, t.games ? tr('{wins} won · {pct}%', { wins: t.wins, pct: Math.round(t.win_pct) }) : '')}</div></div>
       <div class="grid2"><div class="card"><h3>${tr('Form')}</h3>${formChart(s.form)}</div>
@@ -240,6 +240,7 @@
 
   function act(el) {
     const v = el.dataset.v;
+    if (el.dataset.act === 'coach') { location.hash = `#autoglow-coach/${encodeURIComponent(v)}`; return; }
     if (el.dataset.act === 'period') view.period = v;
     if (el.dataset.act === 'sort') { view.flip = view.sort === v && !view.flip; view.sort = v; }
     if (el.dataset.act === 'member') view.member = v;

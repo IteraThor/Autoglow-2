@@ -1092,6 +1092,50 @@ pub fn coach(games: &[Game], member: &str, members: &BTreeMap<String, String>, f
 }
 
 // ---------------------------------------------------------------------------------------------
+// Who improved: every member's last `days` against the `days` before
+// ---------------------------------------------------------------------------------------------
+
+/// Match averages per member for the little form line (both windows, newest last)
+const PROGRESS_FORM: usize = 16;
+
+pub fn progress(games: &[Game], members: &BTreeMap<String, String>, now: i64, days: i64) -> Value {
+    let mid = now - days * 86400;
+    let from = mid - days * 86400;
+    let mut by: BTreeMap<&str, (Bucket, Bucket, Vec<(i64, f64)>)> = BTreeMap::new();
+    for g in games.iter().filter(|g| g.at >= from && g.at <= now) {
+        for (i, p) in g.players.iter().enumerate() {
+            if !members.contains_key(&p.member) || !counts(g, i) {
+                continue;
+            }
+            let e = by.entry(p.member.as_str()).or_default();
+            if g.at >= mid {
+                e.1.add(g, i);
+            } else {
+                e.0.add(g, i);
+            }
+            e.2.push((g.at, p.average));
+        }
+    }
+    let r_before = ratings_until(games, members, mid);
+    let r_now = ratings(games, members);
+    let rows: Vec<Value> = by
+        .into_iter()
+        .map(|(m, (before, after, mut form))| {
+            form.sort_by_key(|f| f.0);
+            let form: Vec<Value> = form.iter().skip(form.len().saturating_sub(PROGRESS_FORM)).map(|f| json!([f.0, r2(f.1), f.0 >= mid])).collect();
+            json!({
+                "member": m,
+                "before": before.json(),
+                "now": after.json(),
+                "rating": {"before": r_before.get(m).map(|r| r.0.round()), "now": r_now.get(m).map(|r| r.0.round())},
+                "form": form,
+            })
+        })
+        .collect();
+    json!({"days": days, "since": from, "mid": mid, "min_games": MIN_GAMES, "rows": rows})
+}
+
+// ---------------------------------------------------------------------------------------------
 // Personal bests and milestones (all time)
 // ---------------------------------------------------------------------------------------------
 

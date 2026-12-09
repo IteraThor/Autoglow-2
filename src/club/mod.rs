@@ -826,6 +826,13 @@ impl Club {
         Ok(coach::coach(&g.games, id, &members_of(&roster), period_start(period)))
     }
 
+    /// Who improved: each member's last `days` (7 to 730) against the same time before
+    pub fn progress(&self, days: i64) -> Value {
+        let roster = self.roster();
+        let g = self.lock();
+        coach::progress(&g.games, &members_of(&roster), chrono::Utc::now().timestamp(), days.clamp(7, 730))
+    }
+
     /// One game leg by leg
     pub fn game(&self, id: &str) -> Result<Value, String> {
         let roster = self.roster();
