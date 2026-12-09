@@ -1,6 +1,6 @@
 // AutoGlow Bridge - club Players in play.autodarts.com. Adds a "Players" item (AutoGlow's teal sets it apart from Autodarts' own items) under the Local
 // Tournament item: one table of every member's stats, ranked by any column, and each member's
-// profile, from the local AutoGlow (on a board PC those are the club host's); members are edited in AutoGlow, or by the member on their phone (the QR: join or pick yourself). After each finished game a toast says
+// profile, from the local AutoGlow (on a board PC those are the club host's); New player adds one by name, members are edited in AutoGlow, or by the member on their phone (the QR: join or pick yourself). After each finished game a toast says
 // whose stats it went to. In a lobby, a "Club members" menu adds members as guests.
 (() => {
   const HASH = '#autoglow-players';
@@ -34,7 +34,9 @@
   .av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#0b55df33;color:var(--blue2);font-weight:800;font-size:12px;flex:none}
   .av.big{width:64px;height:64px;font-size:24px}
   /* The players table: one row per member, sorted by the picked column */
-  .tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.tools input{width:min(320px,100%)}
+  .tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.tools #q{width:min(320px,100%)}
+  /* New player: a button that becomes a name box */
+  .np-slot{margin-left:auto}.np{display:flex;gap:8px;align-items:center}.np input{width:200px;height:32px;border-radius:8px}
   .tw{padding:6px 8px;overflow-x:auto}
   .pt{min-width:760px}.pt th,.pt td{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   .pt th:nth-child(-n+2),.pt td:nth-child(-n+2){text-align:left}
@@ -110,7 +112,7 @@
   root.innerHTML = `<style>${CSS}</style><div class="pg" id="pg"></div><div id="toast"></div>`;
   const pg = root.getElementById('pg');
 
-  let view = { member: null, period: 'season', sort: 'average', flip: false, q: '' };
+  let view = { member: null, period: 'season', sort: 'average', flip: false, q: '', adding: false, draft: '', busy: false };
   let state = null;
   let seq = 0;
 
@@ -183,7 +185,7 @@
 
   function tablePage() {
     const { members, lb } = data;
-    if (!members.length) return `<div class="card">${tr('No members yet. Add them in AutoGlow under <b>Players</b>.')}</div>`;
+    if (!members.length) return `<div class="card"><p style="margin:0 0 12px">${tr('No members yet.')}</p>${adder()}</div>`;
     if (!lb.rows) return `<div class="err">${tr('The club host runs an older AutoGlow. Update it to see the players table.')}</div>`;
     const by = Object.fromEntries(lb.rows.map(r => [r.member, r]));
     const rows = members.map(p => ({ ...(by[p.id] || { games: 0 }), id: p.id, name: p.name, short: p.short || shortName(p.name), nickname: p.nickname || '', image: p.image || '' }));
@@ -200,7 +202,7 @@
     const q = view.q.trim().toLowerCase();
     const th = (k, n, tip) => `<th class="${view.sort === k ? 'on' : ''}"${tip ? ` title="${tip}"` : ''}><button data-act="sort" data-v="${k}">${n}${view.sort === k ? (view.flip ? ' ▴' : ' ▾') : ''}</button></th>`;
     let rank = 0;
-    return `<div class="tools"><input id="q" type="search" placeholder="${tr('Search members')}" value="${esc(view.q)}"><span class="muted small">${tn(members.length, '{n} member', '{n} members')} · ${tr('click a column to rank by it')}</span></div>
+    return `<div class="tools"><input id="q" type="search" placeholder="${tr('Search members')}" value="${esc(view.q)}"><span class="muted small">${tn(members.length, '{n} member', '{n} members')} · ${tr('click a column to rank by it')}</span><span class="np-slot">${adder()}</span></div>
       <div class="card tw"><table class="pt"><thead><tr><th></th>${th('name', tr('Player'))}${COLS.map(([k, n, , kind]) => th(k, tr(n), kind === 'rate' ? tr('Ranked after {n} games', { n: lb.min_games }) : kind === 'low' ? tr('Fewest darts in a leg') : '')).join('')}</tr></thead><tbody>
       ${rows.map((r) => {
         const n = ranked(r) ? ++rank : 0;
@@ -239,9 +241,48 @@
       <div class="card" style="margin-top:24px"><h3>${tr('Recent games')}</h3>${s.recent.length ? `<table><tr><th>${tr('Date')}</th><th>${tr('Opponent')}</th><th>${tr('Result')}</th><th>${tr('Average')}</th><th>Board</th></tr>${s.recent.map(g => `<tr${g.counts ? '' : ' style="color:#707580"'}><td>${when(g.at)}</td><td>${esc(g.opponents.map(nm).join(', ') || tr('Solo'))}</td><td><span class="res${g.won ? ' w' : ''}">${g.won ? tr('W') : tr('L')}</span> ${g.score[0]}–${g.score[1]}</td><td>${fmt(g.average, 2)}</td><td>${esc(g.board)}</td></tr>`).join('')}</table>` : `<div class="muted small">${tr('No games in this period.')}</div>`}</div>`;
   }
 
+  /** New player: just a name, made the same way as in the lobby's Add local player menu */
+  const adder = () => (view.adding
+    ? `<span class="np"><input id="npName" placeholder="${tr('Name')}" maxlength="60" autocomplete="off" value="${esc(view.draft)}"><button class="btn sm" data-act="np-add"${view.busy ? ' disabled' : ''}>${view.busy ? '…' : tr('Add')}</button><button class="btn sec sm" data-act="np-cancel">${tr('Cancel')}</button></span>`
+    : `<button class="btn sm" data-act="np-open">+ ${tr('New player')}</button>`);
+
+  function toast(msg, bad) {
+    const el = root.getElementById('toast');
+    el.innerHTML = `<div class="toast"${bad ? ' style="border-left:4px solid var(--red)"' : ''}>${esc(msg)}</div>`;
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => { el.innerHTML = ''; }, 5000);
+  }
+
+  function focusName() {
+    const i = root.getElementById('npName');
+    if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  }
+
+  async function createPlayer() {
+    const name = (view.draft || '').trim();
+    if (!name || view.busy) return focusName();
+    view.busy = true;
+    render();
+    try {
+      await api('create-player', { name });
+      view.adding = false;
+      view.draft = '';
+      data = null; // the table loads again with them in it
+      toast(tr('{name} added', { name }));
+    } catch (e) {
+      toast(e.message, true);
+    }
+    view.busy = false;
+    await render();
+    focusName();
+  }
+
   function act(el) {
     const v = el.dataset.v;
     if (el.dataset.act === 'coach') { location.hash = `#autoglow-coach/${encodeURIComponent(v)}`; return; }
+    if (el.dataset.act === 'np-add') { createPlayer(); return; }
+    if (el.dataset.act === 'np-open') { view.adding = true; render(); focusName(); return; }
+    if (el.dataset.act === 'np-cancel') { view.adding = false; view.draft = ''; }
     if (el.dataset.act === 'period') view.period = v;
     if (el.dataset.act === 'sort') { view.flip = view.sort === v && !view.flip; view.sort = v; }
     if (el.dataset.act === 'member') view.member = v;
@@ -249,9 +290,14 @@
     render();
   }
   root.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el) act(el); });
-  root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('tr[data-act]')) act(e.target); });
+  root.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('tr[data-act]')) act(e.target);
+    if (e.target.id === 'npName' && e.key === 'Enter') createPlayer();
+    if (e.target.id === 'npName' && e.key === 'Escape') { view.adding = false; view.draft = ''; render(); }
+  });
   // Search hides rows in place, so the box keeps focus while typing
   root.addEventListener('input', (e) => {
+    if (e.target.id === 'npName') view.draft = e.target.value;
     if (e.target.id !== 'q') return;
     view.q = e.target.value;
     const q = view.q.trim().toLowerCase();
