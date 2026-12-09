@@ -182,6 +182,24 @@ fn saved_text_names_members_and_strangers() {
 }
 
 #[test]
+fn short_names_keep_only_the_family_initial() {
+    use crate::studio::{map_players, short_name, short_names};
+    assert_eq!(short_name("Odin Borson"), "Odin B.");
+    assert_eq!(short_name("Sif Golden-Hair"), "Sif G.");
+    assert_eq!(short_name("Anna Maria schmidt"), "Anna Maria S.");
+    assert_eq!(short_name(" Heimdall "), "Heimdall");
+    // Two members who would both be "Thor O." get more letters; a short family name is spelled out
+    let roster = vec![json!({"id": "a", "name": "Thor Odinson"}), json!({"id": "b", "name": "Thor Olafson"}), json!({"id": "c", "name": "Tom Ox"}), json!({"id": "d", "name": "Tom Oy"})];
+    let s = short_names(&roster);
+    assert_eq!((s["a"].as_str(), s["b"].as_str(), s["c"].as_str(), s["d"].as_str()), ("Thor Od.", "Thor Ol.", "Tom Ox", "Tom Oy"));
+    // A guest "THOR OD" (Autodarts shows guests in capitals) is Thor Odinson
+    let settings = crate::obj! {"players" => roster};
+    let m = map_players(&[json!({"name": "THOR OD"}), json!({"name": "Tom Oy"}), json!({"name": "Thor Ol."})], &settings);
+    assert_eq!((m[0]["studio_id"].as_str(), m[1]["studio_id"].as_str(), m[2]["studio_id"].as_str()), (Some("a"), Some("d"), Some("b")));
+    assert_eq!(m[0]["match"], "name");
+}
+
+#[test]
 fn every_dart_is_recorded_with_where_it_landed() {
     let g = recorded();
     let thor = &g.players[0].throws;

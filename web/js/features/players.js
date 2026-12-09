@@ -58,7 +58,7 @@ function picturePicker(cls, current, empty, label, title) {
 async function showJoinQr() {
   try {
     const r = await api('/api/club/join-qr');
-    const box = h('div', { style: 'text-align:center' }, h('div', { style: 'background:#fff;border-radius:12px;padding:8px;width:min(260px,70vw);margin:0 auto' }), h('p', {}, 'Scan with your phone on the club WiFi and add yourself as a player.'));
+    const box = h('div', { style: 'text-align:center' }, h('div', { style: 'background:#fff;border-radius:12px;padding:8px;width:min(260px,70vw);margin:0 auto' }), h('p', {}, 'Scan with your phone on the club WiFi to join, or to change your picture and stats.'));
     box.firstChild.innerHTML = r.svg;
     box.firstChild.firstElementChild.style.cssText = 'width:100%;height:auto;display:block';
     await choiceDialog({ title: 'Join the club', body: box, choices: [{ value: true, label: 'Okay', primary: true }] });

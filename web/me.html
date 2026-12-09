@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/js/i18n.js?v=1"></script><script src="/js/i18n/de-club.js?v=2"></script>
+<title>Your profile</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--fg:#f2f4f8;--mute:#9aa3b2;--acc:#2ecc71;--err:#ff6b6b}
+@media(prefers-color-scheme:light){:root{--bg:#f2f4f8;--card:#fff;--fg:#14171c;--mute:#5b6472}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.4 system-ui,sans-serif;display:grid;place-items:start center;min-height:100vh;padding:16px}
+main{width:100%;max-width:420px;background:var(--card);border-radius:16px;padding:22px}
+h1{margin:0 0 4px;font-size:24px}h2{margin:22px 0 0;font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}p{color:var(--mute);margin:0 0 6px}
+label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
+input[type=text],select{width:100%;padding:12px;font-size:17px;border-radius:10px;border:1px solid #8884;background:transparent;color:var(--fg)}
+select option{color:#000}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:0 10px}.three>div{display:flex;flex-direction:column;justify-content:flex-end}
+.pic{display:flex;align-items:center;gap:14px;margin-top:14px}.pic img,.pic span{width:84px;height:84px;border-radius:50%;object-fit:cover;background:#8883;display:grid;place-items:center;font-size:30px;font-weight:700;flex:none}
+.pic label{margin:0;padding:10px 14px;border:1px solid #8886;border-radius:10px;color:var(--fg);cursor:pointer}
+button{margin-top:22px;width:100%;padding:14px;font-size:18px;font-weight:600;border:0;border-radius:12px;background:var(--acc);color:#04210f}
+button:disabled{opacity:.5}.msg{margin-top:14px;min-height:1.4em}.err{color:var(--err)}
+.back{color:var(--mute);font-size:15px;text-decoration:none;display:inline-block;margin-bottom:10px}
+.done{text-align:center}.done b{font-size:26px;display:block;margin:8px 0}
+</style></head><body><main>
+<p id="load">Loading…</p>
+<form id="f" hidden><a class="back" href="/J">← Back</a><h1 id="name" translate="no"></h1><p>Change your details and picture. Ask the club if your name is wrong.</p>
+<div class="pic"><span id="prev"></span><label>Take or choose a photo<input id="image" name="image" type="file" accept="image/*" hidden></label></div>
+<h2>About you</h2>
+<label for="nickname">Nickname</label><input id="nickname" name="nickname" type="text" maxlength="40">
+<div class="two"><div><label for="country">Country</label><input id="country" name="country" type="text" maxlength="3" placeholder="DE"></div>
+<div><label for="hometown">Hometown</label><input id="hometown" name="hometown" type="text" maxlength="60"></div></div>
+<label for="club">Club</label><input id="club" name="club" type="text" maxlength="60">
+<h2>Darts</h2>
+<div class="two"><div><label for="hand">Throws</label><select id="hand" name="hand"><option value="">–</option><option value="Right">Right-handed</option><option value="Left">Left-handed</option></select></div>
+<div><label for="dart_weight">Dart weight (g)</label><input id="dart_weight" name="dart_weight" type="text" maxlength="10" inputmode="decimal"></div>
+<div><label for="favourite_double">Favourite double</label><input id="favourite_double" name="favourite_double" type="text" maxlength="10" placeholder="D20"></div>
+<div><label for="playing_since">Playing since</label><input id="playing_since" name="playing_since" type="text" maxlength="10" inputmode="numeric" placeholder="2019"></div></div>
+<h2>Your stats</h2>
+<div class="three"><div><label for="stat_average">Average</label><input id="stat_average" name="stat_average" type="text" maxlength="10" inputmode="decimal"></div>
+<div><label for="stat_180s">180s</label><input id="stat_180s" name="stat_180s" type="text" maxlength="10" inputmode="numeric"></div>
+<div><label for="stat_best_checkout">Best checkout</label><input id="stat_best_checkout" name="stat_best_checkout" type="text" maxlength="10" inputmode="numeric"></div></div>
+<button id="go">Save</button><div class="msg err" id="msg"></div></form>
+<div class="done" id="done" hidden><div style="font-size:56px">✅</div><b>Saved</b><p>See you at the board!</p></div>
+</main><script>
+const $=id=>document.getElementById(id);
+const id=new URLSearchParams(location.search).get('id')||'';
+const FIELDS=['nickname','country','club','hometown','hand','dart_weight','favourite_double','playing_since','stat_average','stat_180s','stat_best_checkout'];
+// Shrink the photo first: phone pictures are many MB
+async function small(file){
+  try{const bmp=await createImageBitmap(file),k=Math.min(1,800/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');
+    c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+    return await new Promise(r=>c.toBlob(r,'image/jpeg',.85))||file}catch{return file}}
+const pic=src=>$('prev').replaceChildren(Object.assign(new Image(),{src}));
+(async()=>{
+  try{const r=await fetch('/api/me?id='+encodeURIComponent(id)),j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error?.message||j.message||'Player not found');
+    const p=j.player;$('name').textContent=p.name;document.title=p.name;
+    for(const k of FIELDS)$(k).value=p[k]||'';
+    if(p.image)pic('/api/studio/images/'+encodeURIComponent(p.image));else $('prev').textContent=p.name.split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
+    $('load').hidden=true;$('f').hidden=false}
+  catch(x){$('load').textContent=x.message;$('load').className='err'}
+})();
+$('image').onchange=e=>{const f=e.target.files[0];if(f)pic(URL.createObjectURL(f))};
+$('f').onsubmit=async e=>{e.preventDefault();$('go').disabled=true;$('msg').textContent='';
+  try{const fd=new FormData($('f')),f=$('image').files[0];fd.delete('image');fd.append('id',id);if(f)fd.append('image',await small(f),'me.jpg');
+    const r=await fetch('/api/me',{method:'POST',body:fd}),j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error?.message||j.message||'Could not save, try again');
+    $('f').hidden=true;$('done').hidden=false}
+  catch(x){$('msg').textContent=x.message;$('go').disabled=false}};
+</script></body></html>

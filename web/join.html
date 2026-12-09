@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/js/i18n.js?v=1"></script><script src="/js/i18n/de-club.js?v=1"></script>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/js/i18n.js?v=1"></script><script src="/js/i18n/de-club.js?v=2"></script>
 <title>Join the club</title>
 <style>
 :root{--bg:#0f1115;--card:#181b22;--fg:#f2f4f8;--mute:#9aa3b2;--acc:#2ecc71;--err:#ff6b6b}
@@ -14,8 +14,19 @@ input[type=text]{width:100%;padding:12px;font-size:17px;border-radius:10px;borde
 button{margin-top:22px;width:100%;padding:14px;font-size:18px;font-weight:600;border:0;border-radius:12px;background:var(--acc);color:#04210f}
 button:disabled{opacity:.5}.msg{margin-top:14px;min-height:1.4em}.err{color:var(--err)}
 .done{text-align:center}.done b{font-size:26px;display:block;margin:8px 0}
+[hidden]{display:none!important}
+/* Step 1: pick yourself to edit your profile, or join */
+input[type=search]{width:100%;padding:12px;font-size:17px;border-radius:10px;border:1px solid #8884;background:transparent;color:var(--fg);margin-bottom:10px}
+.who{display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow-y:auto}
+.who a{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;background:#8881;color:var(--fg);text-decoration:none}
+.who img,.who i{width:40px;height:40px;border-radius:50%;object-fit:cover;background:#8883;display:grid;place-items:center;font:700 15px system-ui;flex:none}
+.who b,.who small{display:block}.who small{color:var(--mute);font-size:14px}.new{background:transparent;border:1px solid #8886;color:var(--fg);margin-top:16px}
+.back{all:unset;cursor:pointer;color:var(--mute);font-size:15px;margin-bottom:10px;display:inline-block}
 </style></head><body><main>
-<form id="f"><h1>Join the club</h1><p>Add yourself to the player list. It only takes a moment.</p>
+<div id="pick" hidden><h1>Who are you?</h1><p>Tap your name to change your picture, details and stats.</p>
+<input id="q" type="search" placeholder="Find your name" autocomplete="off"><div class="who" id="who"></div>
+<button class="new" id="new" type="button">I'm new here</button></div>
+<form id="f" hidden><button class="back" id="back" type="button" hidden>← Back</button><h1>Join the club</h1><p>Add yourself to the player list. It only takes a moment.</p>
 <label for="name">Your name *</label><input id="name" name="name" type="text" maxlength="40" required autocomplete="name">
 <label for="nickname">Nickname (optional)</label><input id="nickname" name="nickname" type="text" maxlength="40">
 <label>Picture (optional)</label>
@@ -29,6 +40,21 @@ async function small(file){
   try{const bmp=await createImageBitmap(file),k=Math.min(1,800/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');
     c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
     return await new Promise(r=>c.toBlob(r,'image/jpeg',.85))||file}catch{return file}}
+// Members first: pick yourself (goes to /me), or "I'm new here" for the join form
+const ini=n=>String(n||'?').split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
+const showJoin=back=>{$('pick').hidden=true;$('f').hidden=false;$('back').hidden=!back};
+fetch('/api/me').then(r=>r.json()).then(j=>{
+  const ps=(j.players||[]).sort((a,b)=>a.name.localeCompare(b.name));
+  if(!ps.length)return showJoin(false);
+  $('who').replaceChildren(...ps.map(p=>{const a=document.createElement('a');a.href='/me?id='+encodeURIComponent(p.id);a.dataset.q=(p.name+' '+p.nickname).toLowerCase();a.translate=false;
+    const pic=p.image?Object.assign(new Image(),{src:'/api/studio/images/'+encodeURIComponent(p.image),alt:''}):Object.assign(document.createElement('i'),{textContent:ini(p.name)});
+    const t=document.createElement('span'),b=document.createElement('b');b.textContent=p.name;t.append(b);
+    if(p.nickname){const sm=document.createElement('small');sm.textContent='“'+p.nickname+'”';t.append(sm)}a.append(pic,t);return a}));
+  $('pick').hidden=false;
+}).catch(()=>showJoin(false));
+$('q').oninput=()=>{const q=$('q').value.trim().toLowerCase();for(const a of $('who').children)a.hidden=!!q&&!a.dataset.q.includes(q)};
+$('new').onclick=()=>showJoin(true);
+$('back').onclick=()=>{$('f').hidden=true;$('pick').hidden=false};
 $('image').onchange=e=>{const f=e.target.files[0];if(f)$('prev').replaceChildren(Object.assign(new Image(),{src:URL.createObjectURL(f)}))};
 $('f').onsubmit=async e=>{e.preventDefault();$('go').disabled=true;$('msg').textContent='';
   try{const fd=new FormData($('f')),f=$('image').files[0];fd.delete('image');if(f)fd.append('image',await small(f),'me.jpg');

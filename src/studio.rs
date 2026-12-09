@@ -681,17 +681,65 @@ fn name_score(ad: &str, sp: &Obj) -> f64 {
 
 /// Which Studio player each Autodarts player is: exact name or remembered Autodarts name, then a similar
 /// name. A name that fits two Studio players equally well stays unknown.
+/// "Odin Borson" -> "Odin B.": outside AutoGlow's own pages (play.autodarts.com, Autodarts games,
+/// the phone pages) members go without their family name. `letters` of it are kept.
+fn short_with(name: &str, letters: usize) -> String {
+    let w: Vec<&str> = name.split_whitespace().collect();
+    match w.split_last() {
+        Some((last, first)) if !first.is_empty() => {
+            let n = last.chars().count();
+            let head: String = last.chars().take(letters).collect();
+            let head = head.chars().next().map(|c| c.to_uppercase().chain(head.chars().skip(1)).collect::<String>()).unwrap_or_default();
+            format!("{} {}{}", first.join(" "), head, if letters < n { "." } else { "" })
+        }
+        _ => name.trim().to_string(),
+    }
+}
+
+pub fn short_name(name: &str) -> String {
+    short_with(name, 1)
+}
+
+/// Each member's short name by id, unique in the roster: "Thor Od." and "Thor Ol." when both would be "Thor O."
+pub fn short_names(players: &[Value]) -> BTreeMap<String, String> {
+    let names: Vec<(String, String)> = players.iter().map(|p| (py_str(&p["id"]), py_str(&p["name"]))).filter(|(i, _)| !i.is_empty()).collect();
+    let mut letters = vec![1usize; names.len()];
+    for _ in 0..40 {
+        let shorts: Vec<String> = names.iter().zip(&letters).map(|((_, n), l)| short_with(n, *l)).collect();
+        let mut grown = false;
+        for i in 0..names.len() {
+            let clash = (0..names.len()).any(|j| j != i && key_of(&shorts[j]) == key_of(&shorts[i]));
+            if clash && letters[i] < names[i].1.split_whitespace().last().map_or(0, |w| w.chars().count()) {
+                letters[i] += 1;
+                grown = true;
+            }
+        }
+        if !grown {
+            return names.iter().zip(shorts).map(|((i, _), s)| (i.clone(), s)).collect();
+        }
+    }
+    names.iter().zip(&letters).map(|((i, n), l)| (i.clone(), short_with(n, *l))).collect()
+}
+
+/// How a player name is compared to a short name: "ODIN B" is "Odin B."
+fn key_of(name: &str) -> String {
+    name.trim().trim_end_matches('.').to_lowercase()
+}
+
 pub fn map_players(players: &[Value], settings: &Obj) -> Vec<Value> {
     let sps: Vec<Obj> = arr(settings.get("players")).iter().filter_map(|p| p.as_object().cloned()).collect();
     let by_name: BTreeMap<String, String> = sps.iter().map(|p| (py_str(&p["name"]).to_lowercase(), py_str(&p["id"]))).collect();
     let by_alias: BTreeMap<String, String> = sps.iter().filter(|p| p.get("alias").map_or(false, truthy)).map(|p| (py_str(&p["alias"]).to_lowercase(), py_str(&p["id"]))).collect();
+    // Members play in Autodarts under their short name ("Odin B.")
+    let by_short: BTreeMap<String, String> = short_names(arr(settings.get("players"))).into_iter().map(|(id, n)| (key_of(&n), id)).collect();
     let mut used: HashSet<String> = HashSet::new();
     let mut result: Vec<(String, String)> = Vec::new();
     for p in players {
         let key = p.get("name").map(py_str).unwrap_or_default().trim().to_lowercase();
-        let m = match (by_alias.get(&key), by_name.get(&key)) {
-            (Some(id), _) if !used.contains(id) => (id.clone(), "alias".to_string()),
-            (_, Some(id)) if !used.contains(id) => (id.clone(), "name".to_string()),
+        let m = match (by_alias.get(&key), by_name.get(&key), by_short.get(&key_of(&key))) {
+            (Some(id), _, _) if !used.contains(id) => (id.clone(), "alias".to_string()),
+            (_, Some(id), _) if !used.contains(id) => (id.clone(), "name".to_string()),
+            (_, _, Some(id)) if !used.contains(id) => (id.clone(), "name".to_string()),
             _ => (String::new(), String::new()),
         };
         used.insert(m.0.clone());

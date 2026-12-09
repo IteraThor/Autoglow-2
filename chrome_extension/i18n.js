@@ -144,8 +144,13 @@
     return DE[s] || s;
   }
 
+  /** "Odin Borson" -> "Odin B.": AutoGlow's pages in Autodarts show members without their family name */
+  const shortName = (n) => {
+    const w = String(n || '').trim().split(/\s+/);
+    return w.length < 2 ? w.join('') : `${w.slice(0, -1).join(' ')} ${w[w.length - 1][0].toUpperCase()}.`;
+  };
   window.agI18n = {
-    t, tn, srv,
+    t, tn, srv, shortName,
     lang: () => lang,
     /** fn(lang) runs whenever Autodarts switches its language */
     onChange: (fn) => listeners.push(fn),
@@ -209,6 +214,7 @@
     "Starting…": "Startet…",
     "first to {n}": "Erster bis {n}",
     "Local Tournament": "Lokales Turnier",
+    "Tournament": "Turnier",
     "Match {id}": "Match {id}",
     "Tournament run": "Weg im Turnier",
     "Friendly match": "Freundschaftsspiel",
@@ -488,8 +494,11 @@
     "Local Players": "Lokale Spieler",
     "{n} darts": "{n} Darts",
     "the club host {name}": "dem Club-Host {name}",
-    "Stats from every local game, kept by {club}. Members are edited in AutoGlow.": "Statistiken aus jedem lokalen Spiel, geführt von {club}. Mitglieder werden in AutoGlow bearbeitet.",
+    "Stats from every local game, kept by {club}.": "Statistiken aus jedem lokalen Spiel, geführt von {club}.",
     "Join the club": "Dem Club beitreten",
+    "Join or edit": "Beitreten oder bearbeiten",
+    "Scan with your phone on the club WiFi to join, or to change your picture and stats.": "Scanne mit dem Handy im Club-WLAN, um beizutreten oder dein Bild und deine Statistik zu ändern.",
+    "QR code to join or edit your profile": "QR-Code zum Beitreten oder Bearbeiten deines Profils",
     "Scan with a phone on the club WiFi to add yourself as a player.": "Scanne mit einem Handy im Club-WLAN, um dich als Spieler einzutragen.",
     "QR code to join": "QR-Code zum Beitreten",
     "No members yet. Add them in AutoGlow under <b>Players</b>.": "Noch keine Mitglieder. Lege sie in AutoGlow unter <b>Spieler</b> an.",

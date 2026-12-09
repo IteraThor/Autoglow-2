@@ -343,7 +343,7 @@ impl Club {
         aliases.extend(g.remote.aliases.clone());
         recognise(&mut game, &roster, &aliases);
         info!("Club game {} recorded: {}", id, game.players.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(" vs "));
-        g.last_saved = json!({"id": id, "at": now(), "text": saved_text(&game, &members_of(&roster))});
+        g.last_saved = json!({"id": id, "at": now(), "text": saved_text(&game, &crate::studio::short_names(&roster))});
         if g.set.role == "board" {
             g.outbox.push(game);
             self.save_outbox(&g);
@@ -792,11 +792,14 @@ impl Club {
 
     pub fn members(&self) -> Value {
         let sums = self.summaries();
-        let roster: Vec<Value> = self
-            .roster()
+        let all = self.roster();
+        let shorts = crate::studio::short_names(&all);
+        let roster: Vec<Value> = all
             .into_iter()
             .map(|mut p| {
                 p["summary"] = sums.get(&py_str(&p["id"])).cloned().unwrap_or(Value::Null);
+                // The name the member has in play.autodarts.com and in Autodarts games
+                p["short"] = json!(shorts.get(&py_str(&p["id"])).cloned().unwrap_or_default());
                 p
             })
             .collect();
@@ -1000,7 +1003,8 @@ impl Club {
     }
 }
 
-/// "Saved to Anna's and Ben's stats" / "Saved. SASCHA K isn't a member yet"
+/// "Saved to Anna S.'s and Ben's stats" / "Saved. SASCHA K isn't a member yet" (shown in Autodarts,
+/// so `members` maps ids to short names)
 fn saved_text(game: &Game, members: &BTreeMap<String, String>) -> String {
     let known: Vec<String> = game.players.iter().filter_map(|p| members.get(&p.member)).cloned().collect();
     let unknown: Vec<String> = game.players.iter().filter(|p| !p.bot && !members.contains_key(&p.member)).map(|p| p.name.clone()).collect();

@@ -1,12 +1,12 @@
-// AutoGlow Bridge - club Players in play.autodarts.com. Adds a "Local Players" item under the Local
+// AutoGlow Bridge - club Players in play.autodarts.com. Adds a "Players" item (AutoGlow's teal sets it apart from Autodarts' own items) under the Local
 // Tournament item: one table of every member's stats, ranked by any column, and each member's
-// profile, from the local AutoGlow (on a board PC those are the club host's); members are edited in AutoGlow. After each finished game a toast says
+// profile, from the local AutoGlow (on a board PC those are the club host's); members are edited in AutoGlow, or by the member on their phone (the QR: join or pick yourself). After each finished game a toast says
 // whose stats it went to. In a lobby, a "Club members" menu adds members as guests.
 (() => {
   const HASH = '#autoglow-players';
   const STATE_EVERY_MS = 5000;
 
-  const { tn, srv } = window.agI18n;
+  const { tn, srv, shortName } = window.agI18n;
   const tr = window.agI18n.t;
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (v, d = 1) => (typeof v === 'number' && v > 0 ? v.toFixed(d) : '–');
@@ -55,7 +55,7 @@
   /* The table with a QR card beside it (above it in portrait or on a narrow screen) */
   .pl-wrap{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:16px;align-items:start}
   .qrc{text-align:center;position:sticky;top:12px}.qrc h3{margin:0 0 2px}.qrc .small{display:block}
-  .qrbox{background:#fff;border-radius:10px;padding:6px;margin:10px auto 0;width:100%;max-width:140px}.qrbox svg{display:block;width:100%;height:auto}
+  .qrbox{background:#fff;border-radius:10px;padding:4px;margin:10px auto 0;width:100%;max-width:160px}.qrbox svg{display:block;width:100%;height:auto}
   @media (max-width:1000px),(orientation:portrait){.pl-wrap{grid-template-columns:1fr}.qrc{position:static;display:flex;gap:14px;align-items:center;text-align:left;order:-1}.qrbox{width:120px;flex:none;margin:0}}
   `;
 
@@ -81,8 +81,8 @@
   </style><a id="item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 3.5a4 4 0 0 1 0 7.5M22 21v-1a6 6 0 0 0-4-5.6"/></svg><span class="long"></span><span class="short"></span></a>`;
   const navItem = navRoot.getElementById('item');
   function labelNav() {
-    navItem.title = tr('Local Players');
-    navItem.querySelector('.long').textContent = tr('Local Players');
+    navItem.title = tr('Players');
+    navItem.querySelector('.long').textContent = tr('Players');
     navItem.querySelector('.short').textContent = tr('Players');
   }
   labelNav();
@@ -150,11 +150,13 @@
     ['games', 'Games', String, 'count'], ['win_pct', 'Win %', v => `${Math.round(v)}%`, 'rate']];
   let data = null; // { period, members, lb }
   let joinQr = null; // the QR svg for players to add themselves
+  /** A member's name as play.autodarts.com shows it: the club's short name ("Odin B.", unique in the club) */
+  const nm = n => ((data && data.members.find(m => m.name === n)) || {}).short || shortName(n);
 
   async function render() {
     const mine = ++seq;
     const club = state && state.role === 'board' ? tr('the club host {name}', { name: esc(state.club_name || state.address) }) : esc((state && state.node_name) || tr('this PC'));
-    const head = `<div class="ph"><div><h1>${tr('Local Players')}</h1><div class="sub">${tr('Stats from every local game, kept by {club}. Members are edited in AutoGlow.', { club })}</div></div>
+    const head = `<div class="ph"><div><h1>${tr('Players')}</h1><div class="sub">${tr('Stats from every local game, kept by {club}.', { club })}</div></div>
       <div class="r">${subtabs(periods(), view.period, 'period')}</div></div>`;
     if (!view.member && data && data.period === view.period) { pg.innerHTML = head + listPage(); return; }
     if (!pg.innerHTML) pg.innerHTML = head + `<div class="card muted">${tr('Loading…')}</div>`;
@@ -174,7 +176,7 @@
   }
 
   function listPage() {
-    const qr = joinQr ? `<aside class="card qrc"><div><h3>${tr('Join the club')}</h3><span class="muted small">${tr('Scan with a phone on the club WiFi to add yourself as a player.')}</span></div><div class="qrbox" role="img" aria-label="${tr('QR code to join')}">${joinQr.svg}</div></aside>` : '';
+    const qr = joinQr ? `<aside class="card qrc"><div><h3>${tr('Join or edit')}</h3><span class="muted small">${tr('Scan with your phone on the club WiFi to join, or to change your picture and stats.')}</span></div><div class="qrbox" role="img" aria-label="${tr('QR code to join or edit your profile')}">${joinQr.svg}</div></aside>` : '';
     return `<div class="pl-wrap"><div>${tablePage()}</div>${qr}</div>`;
   }
 
@@ -183,7 +185,7 @@
     if (!members.length) return `<div class="card">${tr('No members yet. Add them in AutoGlow under <b>Players</b>.')}</div>`;
     if (!lb.rows) return `<div class="err">${tr('The club host runs an older AutoGlow. Update it to see the players table.')}</div>`;
     const by = Object.fromEntries(lb.rows.map(r => [r.member, r]));
-    const rows = members.map(p => ({ ...(by[p.id] || { games: 0 }), id: p.id, name: p.name, nickname: p.nickname || '' }));
+    const rows = members.map(p => ({ ...(by[p.id] || { games: 0 }), id: p.id, name: p.name, short: p.short || shortName(p.name), nickname: p.nickname || '' }));
     const col = COLS.find(c => c[0] === view.sort);
     const ranked = r => col && (col[3] === 'rate' ? r.games >= lb.min_games : r[col[0]] > 0);
     const byName = (a, b) => a.name.localeCompare(b.name);
@@ -203,7 +205,7 @@
         const n = ranked(r) ? ++rank : 0;
         const hide = q && ![r.name, r.nickname].some(v => v.toLowerCase().includes(q));
         return `<tr data-act="member" data-v="${esc(r.id)}" data-q="${esc(`${r.name} ${r.nickname}`.toLowerCase())}" tabindex="0" class="${r.games ? '' : 'none'}"${hide ? ' hidden' : ''}>
-          <td class="rk${n && n < 4 ? ` g${n}` : ''}">${n || ''}</td><td><span class="who"><span class="av">${esc(initials(r.name))}</span><b>${esc(r.name)}</b>${r.nickname ? `<small>“${esc(r.nickname)}”</small>` : ''}</span></td>
+          <td class="rk${n && n < 4 ? ` g${n}` : ''}">${n || ''}</td><td><span class="who"><span class="av">${esc(initials(r.name))}</span><b>${esc(r.short)}</b>${r.nickname ? `<small>“${esc(r.nickname)}”</small>` : ''}</span></td>
           ${COLS.map(([k, , f]) => `<td class="${view.sort === k ? 'on' : ''}">${k === 'games' ? r.games : r.games && r[k] > 0 ? esc(f(r[k])) : r.games && k === 't180' ? '0' : '–'}</td>`).join('')}</tr>`;
       }).join('')}</tbody></table></div>
       <div class="note">${tr('Every finished local game counts for the members in it, on any board of the club. Games against a bot don’t count. Average, First 9, Checkout and Win % rank members once they have {n} games.', { n: lb.min_games })}</div>`;
@@ -226,14 +228,14 @@
     const p = r.player, s = r.stats, t = s.totals;
     const tile = (k, v, h) => `<div class="tile"><small>${k}</small><b>${esc(v)}</b>${h ? `<span>${esc(h)}</span>` : ''}</div>`;
     // Opponents who are members link to their own profile
-    const opp = o => (o.key.startsWith('name:') ? esc(o.name) : `<a data-act="member" data-v="${esc(o.key)}">${esc(o.name)}</a>`);
+    const opp = o => (o.key.startsWith('name:') ? esc(nm(o.name)) : `<a data-act="member" data-v="${esc(o.key)}">${esc(nm(o.name))}</a>`);
     return `<button class="back" data-act="back">← ${tr('All players')}</button>
-      <div class="card" style="margin-bottom:16px"><div class="row" style="gap:16px;margin-bottom:18px"><span class="av big">${esc(initials(p.name))}</span><div><h2 style="margin:0">${esc(p.name)}</h2>${p.nickname ? `<div class="muted">“${esc(p.nickname)}”</div>` : ''}</div></div>
+      <div class="card" style="margin-bottom:16px"><div class="row" style="gap:16px;margin-bottom:18px"><span class="av big">${esc(initials(p.name))}</span><div><h2 style="margin:0">${esc(nm(p.name))}</h2>${p.nickname ? `<div class="muted">“${esc(p.nickname)}”</div>` : ''}</div></div>
         <div class="tiles">${tile(tr('Average'), fmt(t.average, 2))}${tile(tr('First 9'), fmt(t.first9, 2))}${tile(tr('Checkout'), t.checkout_pct ? `${fmt(t.checkout_pct)}%` : '–')}
         ${tile(tr('180s'), t.t180 || 0)}${tile('140+', t.t140 || 0)}${tile(tr('Best checkout'), t.best_checkout || '–')}${tile(tr('Best leg'), t.best_leg ? tr('{n} darts', { n: t.best_leg }) : '–')}${tile(tr('Games'), t.games || 0, t.games ? tr('{wins} won · {pct}%', { wins: t.wins, pct: Math.round(t.win_pct) }) : '')}</div></div>
       <div class="grid2"><div class="card"><h3>${tr('Form')}</h3>${formChart(s.form)}</div>
         <div class="card"><h3>${tr('Head-to-head')}</h3>${s.head_to_head.length ? `<table><tr><th>${tr('Opponent')}</th><th>${tr('Games')}</th><th>${tr('Won')}</th></tr>${s.head_to_head.slice(0, 10).map(o => `<tr><td>${opp(o)}</td><td>${o.games}</td><td>${o.wins}</td></tr>`).join('')}</table>` : `<div class="muted small">${tr('Nobody played yet.')}</div>`}</div></div>
-      <div class="card" style="margin-top:24px"><h3>${tr('Recent games')}</h3>${s.recent.length ? `<table><tr><th>${tr('Date')}</th><th>${tr('Opponent')}</th><th>${tr('Result')}</th><th>${tr('Average')}</th><th>Board</th></tr>${s.recent.map(g => `<tr${g.counts ? '' : ' style="color:#707580"'}><td>${when(g.at)}</td><td>${esc(g.opponents.join(', ') || tr('Solo'))}</td><td><span class="res${g.won ? ' w' : ''}">${g.won ? tr('W') : tr('L')}</span> ${g.score[0]}–${g.score[1]}</td><td>${fmt(g.average, 2)}</td><td>${esc(g.board)}</td></tr>`).join('')}</table>` : `<div class="muted small">${tr('No games in this period.')}</div>`}</div>`;
+      <div class="card" style="margin-top:24px"><h3>${tr('Recent games')}</h3>${s.recent.length ? `<table><tr><th>${tr('Date')}</th><th>${tr('Opponent')}</th><th>${tr('Result')}</th><th>${tr('Average')}</th><th>Board</th></tr>${s.recent.map(g => `<tr${g.counts ? '' : ' style="color:#707580"'}><td>${when(g.at)}</td><td>${esc(g.opponents.map(nm).join(', ') || tr('Solo'))}</td><td><span class="res${g.won ? ' w' : ''}">${g.won ? tr('W') : tr('L')}</span> ${g.score[0]}–${g.score[1]}</td><td>${fmt(g.average, 2)}</td><td>${esc(g.board)}</td></tr>`).join('')}</table>` : `<div class="muted small">${tr('No games in this period.')}</div>`}</div>`;
   }
 
   function act(el) {
@@ -339,7 +341,8 @@
   const textIs = (el, re) => re.test((el.textContent || '').trim());
   const mainButtons = () => [...document.querySelectorAll('main button')].filter(b => b.checkVisibility && b.checkVisibility());
   const addPlayerButton = () => mainButtons().find(b => textIs(b, /^(spieler hinzufügen|add player)$/i));
-  const adName = m => (m.alias || m.name).trim();
+  // The name a member plays under in Autodarts: their alias, else their short name ("Odin B.")
+  const adName = m => (m.alias || m.short || shortName(m.name)).trim();
   const inLobby = m => lm.lobby.some(n => n.trim().toUpperCase() === adName(m).toUpperCase()) || lm.done.has(m.id);
 
   async function waitFor(fn, ms = 3000, step = 100) {

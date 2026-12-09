@@ -1,5 +1,5 @@
 // AutoGlow Bridge - Local Tournament page in play.autodarts.com.
-// Adds a "Local Tournament" item to Autodarts' sidebar and draws the tournament page over the
+// Adds a "Tournament" item (in AutoGlow's teal) to Autodarts' sidebar and draws the tournament page over the
 // main content area. Everything comes from the local AutoGlow (through background.js). Autodarts is
 // only read, except for the "Start game" button, which sets up and starts the board's match.
 (() => {
@@ -267,8 +267,8 @@
   </style><div class="sec">AutoGlow</div><a id="item">${ICON.trophy.replace('width="22" height="22"', '')}<span class="long"></span><span class="short" style="display:none"></span><span class="b" id="badge"></span></a>`;
   const navItem = navRoot.getElementById('item');
   function labelNav() {
-    navItem.title = tr('Local Tournament');
-    navItem.querySelector('.long').textContent = tr('Local Tournament');
+    navItem.title = tr('Tournament');
+    navItem.querySelector('.long').textContent = tr('Tournament');
     navItem.querySelector('.short').textContent = tr('Local');
   }
   labelNav();
@@ -458,7 +458,7 @@
     if (calledOut === key && !force && el.innerHTML) return;
     calledOut = key;
     const s = a.settings;
-    el.innerHTML = `<div class="nx"><div><span class="chip">${tr('Local Tournament')}</span>
+    el.innerHTML = `<div class="nx"><div><span class="chip">${tr('Tournament')}</span>
       <div class="who">${esc(a.players[0].name)} <span class="muted">vs</span> ${esc(a.players[1].name)}</div>
       <div class="muted">X01 ${s.base_score} · ${esc(s.in_mode)} in · ${esc(s.out_mode)} out · ${matchLength(s)}</div></div>
       <div class="r">${startButton()}${starting && !starting.error ? '' : `<button class="btn sec" data-n="open" title="${tr('All upcoming matches: someone isn’t here? Play another one first')}">${tr('Change match…')}</button><button class="btn sec" data-n="hide">${tr('Hide')}</button>`}</div></div>`;
@@ -731,7 +731,7 @@
     placePage();
     let h = error ? `<div class="err">${esc(error)}</div>` : '';
     if (!data) {
-      pg.innerHTML = h + `<div class="ph"><h1>${tr('Local Tournament')}</h1></div><div class="card">${tr('Connecting to AutoGlow… Is AutoGlow running on this PC?')}</div>`;
+      pg.innerHTML = h + `<div class="ph"><h1>${tr('Tournament')}</h1></div><div class="card">${tr('Connecting to AutoGlow… Is AutoGlow running on this PC?')}</div>`;
       return;
     }
     if (data.role === 'host') h += hostPage();
@@ -789,7 +789,7 @@
         <button class="choice" data-act="wizard"><div class="ic">${ICON.trophy}</div><h2>${tr('Host a separate one')}</h2><div class="muted">${tr('For a second, independent event on the same network.')}</div></button></div>
         <div class="row" style="margin-top:20px"><button class="btn danger" data-act="end-at" data-addr="${esc(h.address)}" data-tour="${esc(h.tournament)}">${tr('End {name}', { name: esc(h.tournament) })}</button><span class="muted small">${tr('Ends it on {host} and every board. For when the host’s screen is out of reach.', { host: esc(h.name) })}</span></div>`;
     }
-    return `<div class="ph"><div><h1>${tr('Local Tournament')}</h1><div class="sub">${tr('Run a tournament on your own boards. Every match is a normal local game.')}</div></div><div class="r"><button class="btn sec sm" data-act="help">${tr('How it works')}</button></div></div>
+    return `<div class="ph"><div><h1>${tr('Tournament')}</h1><div class="sub">${tr('Run a tournament on your own boards. Every match is a normal local game.')}</div></div><div class="r"><button class="btn sec sm" data-act="help">${tr('How it works')}</button></div></div>
       <div class="grid2">
         <button class="choice" data-act="host"><div class="ic">${ICON.trophy}</div><h2>${tr('Host a tournament here')}</h2><div class="muted">${tr('This PC runs the tournament: players, bracket and boards. It can also play matches on its own board.')}</div></button>
         <button class="choice" data-act="screen" data-v="join"><div class="ic">${ICON.link}</div><h2>${tr('Join a tournament')}</h2><div class="muted">${tr('This board plays the matches another PC hands out. Results are sent back automatically.')}</div></button>
@@ -984,12 +984,12 @@
   function pickRows() {
     const q = (lob.pickQ || '').trim().toLowerCase();
     const taken = new Set(lob.players.map(p => p.name.trim().toLowerCase()));
-    const all = (lob.roster || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    const all = (lob.roster || []).map(m => ({ ...m, short: m.short || window.agI18n.shortName(m.name) })).sort((a, b) => a.name.localeCompare(b.name));
     const list = all.filter(m => !q || [m.name, m.alias].some(v => (v || '').toLowerCase().includes(q)));
     if (!lob.roster) return `<div class="muted" style="padding:16px 2px">…</div>`;
     if (!list.length) return `<div class="muted" style="padding:16px 2px">${all.length ? tr('Nobody matches.') : tr('No local players yet. Add them in AutoGlow under Players.')}</div>`;
-    return list.map(m => { const here = taken.has(m.name.trim().toLowerCase());
-      return `<div class="rrow">${avatar(m.name)}<b>${esc(m.name)}</b>${m.summary && m.summary.games ? `<span class="muted small">${m.summary.average.toFixed(1)}</span>` : ''}<button class="btn sm ${here ? 'sec' : ''}" data-act="radd" data-v="${esc(m.id)}" ${here ? 'disabled' : ''}>${here ? tr('Added') : tr('Add')}</button></div>`; }).join('');
+    return list.map(m => { const here = taken.has(m.short.trim().toLowerCase());
+      return `<div class="rrow">${avatar(m.name)}<b>${esc(m.short)}</b>${m.summary && m.summary.games ? `<span class="muted small">${m.summary.average.toFixed(1)}</span>` : ''}<button class="btn sm ${here ? 'sec' : ''}" data-act="radd" data-v="${esc(m.id)}" ${here ? 'disabled' : ''}>${here ? tr('Added') : tr('Add')}</button></div>`; }).join('');
   }
   function pickDialog() {
     lob.pickQ = '';
@@ -1001,12 +1001,13 @@
   function paintPick() { const el = root.getElementById('rlist'); if (el && lob) el.innerHTML = pickRows(); }
 
   function addPlayer(name, extra) {
-    const n = name.trim();
-    if (!n) return false;
+    const typed = name.trim();
+    if (!typed) return false;
     if (lob.players.length >= 32) { flash(tr('At most 32 players')); return false; }
+    // A typed name that is a club member is that member, under their short name ("Odin B.")
+    const m = !extra.member && (lob.roster || []).find(x => [x.name, x.short].some(v => (v || '').trim().toLowerCase() === typed.toLowerCase()));
+    const n = (m && m.short) || typed;
     if (lob.players.some(p => p.name.trim().toLowerCase() === n.toLowerCase())) { flash(tr('{name} is already in', { name: n })); return false; }
-    // A typed name that is a club member is that member
-    const m = !extra.member && (lob.roster || []).find(x => x.name.trim().toLowerCase() === n.toLowerCase());
     lob.players.push({ name: n, ad_name: '', visitor: false, member: '', ...extra, ...(m ? { member: m.id, visitor: false, ad_name: m.alias || '' } : {}) });
     return true;
   }
@@ -1080,7 +1081,7 @@
     const right = `<span class="chip ${status[0]}"><span class="d"></span>${status[1]}</span>${views}${moreMenu(`<button class="mi" data-act="help">${tr('How it works')}</button><button class="mi danger" data-act="leave">${tr('Leave')}</button><button class="mi danger" data-act="end-at" data-addr="" data-tour="${esc((T() || {}).name || tr('the tournament'))}">${tr('End tournament')}</button>`)}`;
     // Before the bracket exists there are no counts to show yet
     let h = t0 && t0.status !== 'lobby' && t0.matches ? pageHead(t0, `<b style="color:#fff">${esc(j.host_name || j.address)}</b>`, right)
-      : `<div class="ph"><div><h1>${esc(j.tournament_name || tr('Local Tournament'))}</h1><div class="sub">${tr('Hosted by {host} · this PC is <b style="color:#fff">{name}</b>', { host: esc(j.host_name || j.address), name: esc(data.node.name) })}</div></div><div class="r">${right}</div></div>`;
+      : `<div class="ph"><div><h1>${esc(j.tournament_name || tr('Tournament'))}</h1><div class="sub">${tr('Hosted by {host} · this PC is <b style="color:#fff">{name}</b>', { host: esc(j.host_name || j.address), name: esc(data.node.name) })}</div></div><div class="r">${right}</div></div>`;
     if (j.status === 'rejected' || j.status === 'ended') {
       return h + `<div class="card"><h3>${esc(status[1])}</h3><div class="muted">${esc(srv(j.reason || ''))}</div><div style="margin-top:12px"><button class="btn sec" data-act="leave" data-ok="1">OK</button></div></div>`;
     }
@@ -1394,14 +1395,15 @@
     if (a === 'rpick') pickDialog();
     if (a === 'radd' || a === 'radd-all') {
       const taken = new Set(lob.players.map(p => p.name.trim().toLowerCase()));
-      for (const m of (lob.roster || []).filter(m => a === 'radd-all' ? !taken.has(m.name.trim().toLowerCase()) : m.id === v)) addPlayer(m.name, { ad_name: m.alias || '', member: m.id });
+      const sn = m => m.short || window.agI18n.shortName(m.name);
+      for (const m of (lob.roster || []).filter(m => a === 'radd-all' ? !taken.has(sn(m).trim().toLowerCase()) : m.id === v)) addPlayer(sn(m), { ad_name: m.alias || '', member: m.id });
       changed();
       paintPick();
     }
     if (a === 'rseed') {
       // Best club average first; players without games here keep their order behind them
-      const avg = Object.fromEntries((lob.roster || []).map(m => [m.name.trim().toLowerCase(), (m.summary && m.summary.games && m.summary.average) || 0]));
-      lob.players = lob.players.map((p, i) => ({ p, i, a: avg[p.name.trim().toLowerCase()] || 0 })).sort((x, y) => (y.a - x.a) || (x.i - y.i)).map(x => x.p);
+      const avg = Object.fromEntries((lob.roster || []).map(m => [m.id, (m.summary && m.summary.games && m.summary.average) || 0]));
+      lob.players = lob.players.map((p, i) => ({ p, i, a: avg[p.member] || 0 })).sort((x, y) => (y.a - x.a) || (x.i - y.i)).map(x => x.p);
       changed();
     }
     if (a === 'pshuffle') { lob.players.sort(() => Math.random() - 0.5); changed(); }

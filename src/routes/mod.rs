@@ -108,7 +108,11 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
     let live = web_dir.join("studio").join("live.html");
     r = r.route("/studio/live", get(move || no_store_file(live.clone())));
     let join = web_dir.join("join.html");
+    let join_short = join.clone();
     r = r.route("/join", get(move || no_store_file(join.clone())));
+    r = r.route("/J", get(move || no_store_file(join_short.clone())));
+    let me = web_dir.join("me.html");
+    r = r.route("/me", get(move || no_store_file(me.clone())));
     let signup = web_dir.join("signup.html");
     r = r.route("/signup", get(move || no_store_file(signup.clone())));
     // The Overlay page's preview runs the extension's own match screen code
@@ -265,6 +269,7 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
         .route("/api/tournament/signup-qr", get(join_routes::signup_qr))
         .route("/api/tournament/signup", get(join_routes::signup_status).post(join_routes::signup))
         .route("/api/club/join-qr", get(join_routes::qr))
+        .route("/api/me", get(join_routes::me).post(join_routes::save_me))
         .route("/api/club/state", get(club_routes::state))
         .route("/api/club/members", get(club_routes::members))
         .route("/api/club/member", get(club_routes::member))
