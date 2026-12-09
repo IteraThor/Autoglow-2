@@ -87,6 +87,28 @@
     'Your T20 group sits to one side': 'Deine T20-Gruppe liegt seitlich',
     '{}% of the times you came under 170 you left a score no three darts can finish (159, 162, 163, 165, 166, 168, 169). Near 200, think one visit ahead.': 'In {} % der Fälle unter 170 hast du einen Rest gelassen, den keine drei Darts checken können (159, 162, 163, 165, 166, 168, 169). Denk um die 200 eine Aufnahme voraus.',
     '{}% of your visits into the last 40 left an odd score, which costs a dart to set up. Aim to leave 32, 40 or 16: a miss there still leaves a double.': '{} % deiner Aufnahmen in die letzten 40 ließen einen ungeraden Rest, der einen Dart zum Stellen kostet. Versuche 32, 40 oder 16 stehen zu lassen: Ein Fehlwurf dort lässt immer noch ein Double.',
+    'Too many stray darts': 'Zu viele Streudarts',
+    '{}% of your scoring darts score under 10 points, the club\'s {}%. Fewer of those raises your average faster than more trebles: keep the group tight around the treble.': '{} % deiner Scoring-Darts bringen unter 10 Punkte, im Club {} %. Weniger davon hebt deinen Average schneller als mehr Triples: Halte die Gruppe eng um das Triple.',
+    'Stray darts': 'Streudarts',
+    'Getting to a double takes long': 'Der Weg zum Double dauert lange',
+    'In a 501 leg you need {} darts to reach a double, the club {}. Legs are won in the scoring: every visit under 60 adds a visit to the leg.': 'In einem 501-Leg brauchst du {} Darts bis zum ersten Dart auf ein Double, der Club {}. Legs werden im Scoring gewonnen: Jede Aufnahme unter 60 macht das Leg eine Aufnahme länger.',
+    'Darts to a double': 'Darts bis zum Double',
+    'Closing out the leg takes long': 'Das Leg zuzumachen dauert lange',
+    'From your first dart at a double you need {} darts to win the leg, the club {}. That counts the darts at the double and the ones to set it up again after a miss.': 'Ab deinem ersten Dart auf ein Double brauchst du {} Darts, um das Leg zu gewinnen, der Club {}. Das zählt die Darts aufs Double und die, mit denen du es nach einem Fehlwurf neu stellst.',
+    'Darts to close a leg': 'Darts zum Leg-Gewinn',
+    'Slow starts with the throw': 'Langsamer Start mit Anwurf',
+    'Your first 9 with the throw is {}, against it {}. The leg you start is the easiest one to win: begin it with the same routine as any other visit.': 'Dein First 9 mit Anwurf liegt bei {}, ohne Anwurf bei {}. Das Leg mit Anwurf ist am leichtesten zu gewinnen: Beginne es mit derselben Routine wie jede andere Aufnahme.',
+    'First 9 with the throw': 'First 9 mit Anwurf',
+    'Finishes from {} let legs go': 'Finishes von {} kosten Legs',
+    'Starting a visit on {} to {} you finish {}% of the time, the club {}%. {}': 'Beginnst du eine Aufnahme auf {} bis {}, checkst du in {} % der Fälle, der Club in {} %. {}',
+    'That is all about the doubles: Bob\'s 27 trains every one.': 'Hier geht es nur um die Doubles: Bob’s 27 trainiert jedes davon.',
+    'These take a single to leave your double, then the double: know your two-dart routes.': 'Dafür braucht es ein Single, das dein Double stehen lässt, und dann das Double: Kenne deine Wege mit zwei Darts.',
+    'These start with a treble: T20, T19 and T18 have to work as finishing darts too, not only for scoring.': 'Die beginnen mit einem Triple: T20, T19 und T18 müssen auch als Finish-Darts sitzen, nicht nur beim Scoring.',
+    'Set up {} when you can': 'Stell dir wenn möglich {}',
+    '{} is your best double ({}%, {}/{}), {} only {}%. When you have the choice, leave {} rather than {}.': '{} ist dein bestes Double ({} %, {}/{}), {} nur {} %. Wenn du die Wahl hast, lass lieber {} stehen als {}.',
+    'Holds the throw': 'Hält den Anwurf',
+    'You win {}% of the legs you start, the club {}%.': 'Du gewinnst {} % der Legs mit Anwurf, der Club {} %.',
+    'Legs won with the throw': 'Legs mit Anwurf gewonnen',
   };
   const TIP_RES = Object.entries(TIPS_DE).filter(([k]) => k.includes('{}'))
     .map(([k, v]) => [new RegExp(`^${k.split('{}').map(escRe).join('(.+?)')}$`, 's'), v]);
@@ -197,6 +219,18 @@
   .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:14px}
   .tile{background:var(--chipbg);border-radius:12px;padding:12px}.tile small{display:block;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
   .tile b{font-family:"Bebas Neue",sans-serif;font-weight:400;font-size:32px;line-height:1.1}.tile span{display:block;color:var(--muted);font-size:12px}
+  /* How your legs go: a leg in two halves, and finishes by range against the club */
+  .legs{margin-bottom:24px}.legs-in{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:24px 36px;align-items:start}
+  .lb{display:grid;grid-template-columns:48px minmax(0,1fr) 40px;gap:10px;align-items:center;padding:5px 0}.lb .l{font-weight:700}.lb .v{font-size:26px;line-height:1;text-align:right}
+  .lb .t{display:flex;height:26px;border-radius:8px;overflow:hidden;background:#ffffff08}
+  .lb .t i{display:flex;align-items:center;justify-content:center;min-width:22px;font:800 12px/1 var(--sans);font-style:normal;color:#0b0c0f}
+  .lb .t i.a,.lg b.a{background:#5eead4}.lb .t i.b,.lg b.b{background:#facc15}
+  .lg{justify-content:flex-start;flex-wrap:wrap}.lg b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:6px}.lg b:first-child{margin-left:0}
+  .lg b.you{background:#2dd4bf}.lg em{display:inline-block;width:2px;height:12px;background:#fff;margin-left:8px}
+  .rg{display:grid;grid-template-columns:62px minmax(0,1fr) 96px;gap:10px;align-items:center;padding:5px 0}
+  .rg .t{position:relative;height:10px;border-radius:99px;background:#ffffff10}.rg .t i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:#2dd4bf}
+  .rg .t em{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:2px;background:#fff}
+  .rg span{color:var(--muted);font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
   `;
 
   // ---------------------------------------------------------------------------
@@ -455,7 +489,7 @@
         c = await api(`coach?id=${encodeURIComponent(sel.p.id)}&period=${view.period}`);
         coaches.set(key, c);
       }
-      html = c.totals.games ? `<div class="cols">${standing(c)}${practise(c)}</div><div class="cols">${heatCard(c, draws)}${doublesCard(c)}</div>${trendCard(c)}`
+      html = c.totals.games ? `<div class="cols">${standing(c)}${practise(c)}</div><div class="cols">${heatCard(c, draws)}${doublesCard(c)}</div>${legsCard(c)}${trendCard(c)}`
         : `<div class="card muted">${tr('No games in this period.')}</div>`;
     } catch (e) {
       html = `<div class="err">${esc(e.message)}</div>`;
@@ -474,17 +508,20 @@
 
   /** You against the club, one row per skill; rel > 0 = stronger than the club */
   function skills(c) {
-    const t = c.totals, cl = c.club;
-    // [label, yours, club's, decimals, unit, lower is better, drill for it]
+    const t = c.totals, cl = c.club, dt = c.detail, legs = dt.legs || {};
+    // [label, yours, club's, decimals, unit, lower is better, drill for it, what it is]
     return [
       ['Average', t.average, cl.average, 1, '', false, 'scoring20'],
       ['First 9', t.first9, cl.first9, 1, '', false, 'scoring20'],
       ['Checkout', t.checkout_pct, cl.checkout_pct, 1, '%', false, 'ladder'],
       ['Trebles hit', t.treble_pct, cl.treble_pct, 1, '%', false, 'scoring20'],
-      ['Grouping', t.spread, cl.spread, 0, ' mm', true, 'grouping'],
-    ].map(([label, you, club, d, unit, low, drill]) => {
+      ['Grouping', t.spread, cl.spread, 0, ' mm', true, 'grouping', 'Half your darts land this close to their centre. Smaller is better.'],
+      ['Stray darts', dt.scoring.stray_pct, cl.stray_pct, 0, '%', true, 'grouping', 'Scoring darts under 10 points, like the 1 or 5 beside the 20. Fewer is better.'],
+      ['Darts to a double', legs.to_double, cl.to_double, 1, '', true, 'scoring20', 'Darts in a 501 leg before the first dart at a double. Fewer is better.'],
+      ['Won with the throw', legs.on_throw && legs.on_throw.pct, cl.hold_pct, 0, '%', false, 'scoring20', 'Legs you win when you throw first.'],
+    ].map(([label, you, club, d, unit, low, drill, what]) => {
       const ok = num(you) && num(club) && club > 0;
-      return { label, you, club, d, unit, low, drill, ok, rel: ok ? (low ? club - you : you - club) / club : 0 };
+      return { label, you, club, d, unit, low, drill, what, ok, rel: ok ? (low ? club - you : you - club) / club : 0 };
     });
   }
   const val = (v, d, unit) => (num(v) ? `${v.toFixed(d)}${unit}` : '–');
@@ -492,7 +529,7 @@
   function standing(c) {
     const line = (k) => {
       const w = Math.min(50, (Math.abs(k.rel) / 0.3) * 50);
-      const tip = k.low ? ` title="${tr('Half your darts land this close to their centre. Smaller is better.')}"` : '';
+      const tip = k.what ? ` title="${tr(k.what)}"` : '';
       return `<div class="sk${k.ok ? '' : ' na'}"${tip}><span class="l">${tr(k.label)}</span><span class="num v">${val(k.you, k.d, k.unit)}</span>
         <span class="bar">${k.ok && w >= 1 ? `<i class="${k.rel >= 0 ? 'up' : 'down'}" style="width:${w.toFixed(1)}%"></i>` : ''}</span>
         <span class="c">${num(k.club) ? tr('club {v}', { v: val(k.club, k.d, k.unit) }) : ''}</span></div>`;
@@ -660,6 +697,41 @@
       <div class="legend"><span>0%</span><i class="good"></i><span>${tr('50%+ hit')}</span></div>
       <div class="dbls"><div class="sect" style="margin-top:0">${tr('Most needed first')}</div>${list}</div>
       <p class="muted small">${tr('{hits} of {n} darts at a double hit ({pct}%).', { hits: d.hits, n: d.attempts, pct: fmt(d.pct, 0) })}</p></div>`;
+  }
+
+  /**
+   * A leg in two halves (darts to reach a double, then darts to close it out), against the club;
+   * legs with and against the throw; and how often a visit that starts on a finish finishes.
+   */
+  function legsCard(c) {
+    const L = c.detail.legs || {}, cl = c.club, s = c.detail.scoring;
+    const ranges = c.detail.finish_range || [];
+    if (!L.legs && !ranges.some(r => r.visits)) return '';
+    const you = [L.to_double, L.closing], club = [cl.to_double, cl.closing];
+    const total = a => (num(a[0]) ? a[0] + (num(a[1]) ? a[1] : 0) : null);
+    const max = Math.max(total(you) || 0, total(club) || 0) || 1;
+    const bar = (label, a) => (total(a) === null ? '' : `<div class="lb"><span class="l">${label}</span><span class="t">
+        <i class="a" style="width:${(a[0] / max * 100).toFixed(1)}%">${fmt(a[0], 0)}</i>${num(a[1]) ? `<i class="b" style="width:${(a[1] / max * 100).toFixed(1)}%">${fmt(a[1], 0)}</i>` : ''}</span>
+        <span class="num v">${fmt(total(a), 0)}</span></div>`);
+    const bars = bar(tr('You'), you) + bar(tr('Club'), club);
+    const pctOf = (v, d = 0) => (num(v) ? `${v.toFixed(d)}%` : '–');
+    const clubHint = v => (num(v) ? tr('club {v}', { v: pctOf(v) }) : '');
+    const side = (o, clubV) => (o && o.played ? `${clubHint(clubV)}${num(o.first9) ? ` · ${tr('first 9 {v}', { v: fmt(o.first9, 1) })}` : ''}` : tr('needs {n} legs', { n: 5 }));
+    const tiles = `<div class="tiles">
+      <div class="tile"><small>${tr('Legs in 15 darts or fewer')}</small><b>${pctOf(L.in15_pct)}</b><span>${L.legs ? clubHint(cl.in15_pct) || tr('{n} of {total} legs', { n: L.in15, total: L.legs }) : ''}</span></div>
+      <div class="tile"><small>${tr('Won with the throw')}</small><b>${pctOf(L.on_throw && L.on_throw.pct)}</b><span>${side(L.on_throw, cl.hold_pct)}</span></div>
+      <div class="tile"><small>${tr('Won against the throw')}</small><b>${pctOf(L.against && L.against.pct)}</b><span>${side(L.against, cl.break_pct)}</span></div>
+      <div class="tile"><small>${tr('Stray darts per leg')}</small><b>${fmt(s.stray_per_leg, 1)}</b><span>${num(s.stray_pct) ? tr('{v} of scoring darts', { v: pctOf(s.stray_pct) }) : ''}</span></div>
+      <div class="tile"><small>${tr('Trebles per leg')}</small><b>${fmt(s.trebles_per_leg, 1)}</b><span>${tr('while scoring')}</span></div></div>`;
+    const clubR = cl.range_pct || [];
+    const rows = ranges.map((r, i) => `<div class="rg"><b>${esc(r.label)}</b><span class="t">${num(r.pct) ? `<i style="width:${Math.min(100, r.pct)}%"></i>` : ''}${num(clubR[i]) ? `<em style="left:${Math.min(100, clubR[i])}%" title="${esc(clubHint(clubR[i]))}"></em>` : ''}</span>
+        <span>${r.visits ? `${pctOf(r.pct)} · ${r.finished}/${r.visits}` : '–'}</span></div>`).join('');
+    return `<div class="card legs"><h3>${tr('How your legs go')}</h3><div class="legs-in"><div>
+      ${bars ? `<div class="sect" style="margin-top:0">${tr('Darts per 501 leg')}</div>${bars}
+        <div class="legend lg"><b class="a"></b>${tr('to reach a double')}<b class="b"></b>${tr('from there until the leg is won')}</div>` : `<p class="muted">${tr('The leg bars need {n} legs of 501 that reach a double.', { n: 5 })}</p>`}
+      ${tiles}</div>
+      <div><div class="sect" style="margin-top:0">${tr('Visits that start on a finish')}</div>${rows}
+        <div class="legend lg"><b class="you"></b>${tr('checked out')}<em></em>${tr('club')}</div></div></div></div>`;
   }
 
   function trendCard(c) {

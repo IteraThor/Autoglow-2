@@ -465,3 +465,118 @@ fn progress_compares_the_last_days_with_the_days_before() {
     assert_eq!(form.len(), 4);
     assert_eq!((form[0][2].as_bool(), form[3][2].as_bool()), (Some(false), Some(true)));
 }
+
+// --- Coach: whole legs -------------------------------------------------------------------------
+
+/// A dart at the middle of a bed (n = 0: off the board)
+fn dart_on(n: i64, m: i64, r: i64, l: i64, v: i64, i: i64, q: u64) -> Dart {
+    let (x, y) = if n == 0 { (0.0, 180.0) } else { target_point(n, m) };
+    let d = dart_at(x, y, r, l, v, i, q);
+    assert_eq!((d.n, d.m), if n == 0 { (0, 0) } else { (n, m) });
+    d
+}
+
+/// A 501 double-out game of `legs` legs between THOR and IRIS, THOR starting the odd legs. THOR
+/// scores 180, 180, then T20 T19 D12 (a 9-darter); IRIS throws S1 S1 S1 every visit.
+fn nine_dart_game(id: &str, at: i64, legs: i64) -> Game {
+    let thor_leg = [(20, 3), (20, 3), (20, 3), (20, 3), (20, 3), (20, 3), (20, 3), (19, 3), (12, 2)];
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    let mut q = 0;
+    for leg in 1..=legs {
+        let l = 100 + leg;
+        let (mut ra, mut rb) = (501, 501);
+        let thor_first = leg % 2 == 1;
+        for v in 1..=3 {
+            for who in if thor_first { [0, 1] } else { [1, 0] } {
+                if who == 1 && v == 3 && thor_first {
+                    break; // THOR has checked out
+                }
+                for i in 0..3 {
+                    q += 1;
+                    if who == 0 {
+                        let (n, m) = thor_leg[((v - 1) * 3 + i) as usize];
+                        let d = dart_on(n, m, ra, l, v, i, q);
+                        ra -= d.points();
+                        a.push(d);
+                    } else {
+                        let d = dart_on(1, 1, rb, l, v, i, q);
+                        rb -= d.points();
+                        b.push(d);
+                    }
+                }
+            }
+        }
+    }
+    let thor = GamePlayer { name: "THOR".into(), member: "aaaaaaaaaaaa".into(), won: true, legs, darts: a.len() as i64, score: 501.0 * legs as f64, average: 167.0, first9: 167.0, checkouts: legs, checkouts_hit: legs, throws: a, ..Default::default() };
+    let iris = GamePlayer { name: "IRIS".into(), member: "bbbbbbbbbbbb".into(), darts: b.len() as i64, score: 3.0 * b.len() as f64 / 3.0, average: 3.0, first9: 3.0, throws: b, ..Default::default() };
+    Game { id: id.into(), at, variant: "X01".into(), base: 501, out_mode: "Double".into(), legs, players: vec![thor, iris], ..Default::default() }
+}
+
+#[test]
+fn a_spot_that_does_not_match_its_bed_is_ignored() {
+    let at_bull = Dart { x: Some(0.0), y: Some(0.0), n: 20, m: 3, r: 501, l: 101, v: 1, i: 0, q: 1, b: false };
+    assert_eq!(coach::spot(&at_bull), None, "a T20 stored at the bull is a made-up spot");
+    // On the wire between T20 and S20: still where the dart landed
+    let on_wire = Dart { x: Some(0.028), y: Some(0.629), ..at_bull.clone() };
+    assert_eq!(coach::spot(&on_wire), Some((0.028, 0.629)));
+    let miss = Dart { x: Some(0.0), y: Some(1.05), n: 0, m: 0, ..at_bull.clone() };
+    assert!(coach::spot(&miss).is_some());
+    // The made-up spot stays out of the heat map and the grouping
+    let mut g = nine_dart_game("1", 10, 1);
+    g.players[0].throws[0].x = Some(0.0);
+    g.players[0].throws[0].y = Some(0.0);
+    let mut a = coach::Acc::default();
+    a.add_game(&g, 0);
+    let j = a.json(true);
+    assert_eq!(j["with_coords"], 8);
+    assert_eq!(j["heat"].as_array().unwrap().len(), 8);
+}
+
+#[test]
+fn legs_split_into_getting_to_a_double_and_closing_it() {
+    let g = nine_dart_game("1", 10, 6);
+    let mut thor = coach::Acc::default();
+    thor.add_game(&g, 0);
+    let t = thor.json(false);
+    assert_eq!(t["legs"]["legs"], 6);
+    assert_eq!(t["legs"]["to_double"], 8.0, "eight darts before the first dart at D12");
+    assert_eq!(t["legs"]["to_double_average"], 178.9, "477 points in 8 darts");
+    assert_eq!(t["legs"]["closing"], 1.0);
+    assert_eq!(t["legs"]["in15_pct"], 100.0);
+    assert_eq!((t["legs"]["on_throw"]["played"].as_u64(), t["legs"]["against"]["played"].as_u64()), (Some(3), Some(3)));
+    assert_eq!((t["legs"]["on_throw"]["pct"].as_f64(), t["legs"]["against"]["pct"].as_f64()), (None, None), "3 legs each is too few to say");
+    assert_eq!(t["scoring"]["stray_per_leg"], 0.0);
+    assert_eq!(t["scoring"]["trebles_per_leg"], 6.0);
+    // Every third visit began on 141 and finished
+    let r = &t["finish_range"][2];
+    assert_eq!((r["finished"].as_u64(), r["visits"].as_u64()), (Some(6), Some(6)));
+    // Ten legs: now the throw split shows
+    let ten = nine_dart_game("2", 10, 10);
+    let mut more = coach::Acc::default();
+    more.add_game(&ten, 0);
+    assert_eq!(more.hold_pct(), Some(100.0));
+    assert_eq!(more.json(false)["legs"]["on_throw"]["first9"], 167.0);
+    let mut iris = coach::Acc::default();
+    iris.add_game(&ten, 1);
+    let i = iris.json(false);
+    assert_eq!(i["legs"]["to_double"], Value::Null, "never got to a double");
+    assert_eq!(i["scoring"]["stray_pct"], 100.0);
+    assert_eq!(i["scoring"]["stray_per_leg"], 7.5, "six or nine darts a leg, all in the 1");
+    assert_eq!(i["legs"]["in15_pct"], 0.0);
+    assert_eq!((iris.hold_pct(), iris.break_pct()), (Some(0.0), Some(0.0)));
+}
+
+#[test]
+fn the_coach_compares_legs_and_stray_darts_with_the_club() {
+    let m = members();
+    let games: Vec<Game> = (0..3).map(|i| nine_dart_game(&i.to_string(), 10 + i, 4)).collect();
+    let c = coach::coach(&games, "bbbbbbbbbbbb", &m, 0);
+    assert_eq!(c["club"]["members"], 2);
+    assert_eq!(c["club"]["stray_pct"], 50.0, "THOR none, IRIS all");
+    assert_eq!(c["club"]["to_double"], 8.0, "only THOR got to a double");
+    let tip = c["tips"].as_array().unwrap().iter().find(|t| t["id"] == "stray").cloned().expect("a stray darts tip");
+    assert!(tip["text"].as_str().unwrap().starts_with("100% of your scoring darts"));
+    assert_eq!(tip["metric"]["key"], "stray_pct");
+    let thor = coach::coach(&games, "aaaaaaaaaaaa", &m, 0);
+    assert!(thor["tips"].as_array().unwrap().iter().all(|t| t["id"] != "stray"));
+}

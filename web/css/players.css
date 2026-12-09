@@ -257,6 +257,23 @@
 .pl-hbar.is-best .pl-hbar-l { color: var(--text-primary); font-weight: 600; }
 .pl-hbar:not(.is-best) .pl-hbar-t i { opacity: .55; }
 .pl-legend-ramp.is-good { background: linear-gradient(90deg, #f43f5e, #facc15 50%, #14b8a6); }
+
+/* Legs: a leg in two halves (to a double, then closing it), finishes by range with the club's mark */
+.pl-lb { display: grid; grid-template-columns: 60px 1fr 36px; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); }
+.pl-lb > b { font-size: 18px; text-align: right; font-variant-numeric: tabular-nums; }
+.pl-lb-t { display: flex; height: 24px; border-radius: 6px; overflow: hidden; background: var(--bg-input); }
+.pl-lb-t i { display: flex; align-items: center; justify-content: center; min-width: 22px; font-style: normal; font-weight: 700; font-size: 12px; color: #0b0c0f; }
+.pl-lb-t i.is-a, .pl-key.is-a { background: #5eead4; }
+.pl-lb-t i.is-b, .pl-key.is-b2 { background: #facc15; }
+.pl-key.is-a, .pl-key.is-b2, .pl-key.is-ramp { border-radius: 3px; }
+.pl-key.is-ramp { background: #2dd4bf; }
+.pl-legend.is-left { justify-content: flex-start; margin-top: var(--space-2); }
+.pl-rg-t { position: relative; height: 8px; border-radius: 4px; background: var(--bg-input); }
+.pl-rg-t i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: #2dd4bf; }
+.pl-tile span span { display: inline; margin: 0; }
+.pl-rg-t em, .pl-rg-club { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--text-primary); }
+.pl-rg-club { position: static; display: inline-block; height: 12px; margin-left: 8px; }
+.pl-legend.is-left + .pl-tiles, .pl-hbars + .pl-tiles { margin-top: var(--space-3); }
 .pl-dlist { display: flex; flex-direction: column; gap: 2px; }
 .pl-drow { grid-template-columns: 48px 1fr auto auto; padding: 5px 6px; border: 0; border-radius: 8px; background: none; color: var(--text-primary); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .pl-drow:hover, .pl-drow.is-on { background: var(--bg-card-hover); }

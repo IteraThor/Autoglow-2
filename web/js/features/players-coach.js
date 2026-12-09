@@ -309,11 +309,51 @@ export function progressView(c) {
     root.replaceChildren(
       panel(`Trend · per ${c.trend.unit}`, segmented(METRICS.map(([k, l]) => [k, l]), key, k => { progMetric = k; draw(); }, 'pl-seg-sm'), trendChart(c.trend.points, c.trend.unit, key, d, lower), proj),
       panel('This month', h('div', { class: 'pl-tiles is-wide' }, mtiles)),
+      legsPanel(c),
       h('div', { class: 'pl-cols' }, panel('Scoring visits', bands, muted('Visits with more than 170 left.')), panel('Scoring by leg of the match', legs, muted('Does the scoring fade later in a match?'))),
       panel('Pressure and rhythm', pressure));
   };
   draw();
   return root;
+}
+
+// --- Legs: a leg in two halves, with and against the throw, finishes by range ------------------------------
+const isNum = v => typeof v === 'number' && Number.isFinite(v);
+const pc = v => (isNum(v) ? `${fmt(v, 0)}%` : '–');
+
+export function legsPanel(c) {
+  const L = c.detail.legs || {}, cl = c.club, s = c.detail.scoring, ranges = c.detail.finish_range || [];
+  if (!L.legs && !ranges.some(r => r.visits)) return null;
+  const you = [L.to_double, L.closing], club = [cl.to_double, cl.closing];
+  const total = a => (isNum(a[0]) ? a[0] + (isNum(a[1]) ? a[1] : 0) : null);
+  const max = Math.max(total(you) || 0, total(club) || 0) || 1;
+  const bar = (label, a) => (total(a) === null ? null : h('div', { class: 'pl-lb' }, h('span', { class: 'pl-hbar-l' }, label),
+    h('span', { class: 'pl-lb-t' }, h('i', { class: 'is-a', style: `width:${(a[0] / max * 100).toFixed(1)}%` }, fmt(a[0], 0)),
+      isNum(a[1]) ? h('i', { class: 'is-b', style: `width:${(a[1] / max * 100).toFixed(1)}%` }, fmt(a[1], 0)) : null),
+    h('b', {}, fmt(total(a), 0))));
+  const bars = [bar('You', you), bar('Club', club)].filter(Boolean);
+  const clubOf = v => (isNum(v) ? h('span', {}, `club ${pc(v)}`) : null);
+  const side = (o, cv) => (o && o.played
+    ? [clubOf(cv), isNum(cv) && isNum(o.first9) ? ' · ' : null, isNum(o.first9) ? h('span', {}, `first 9 ${fmt(o.first9, 1)}`) : null]
+    : 'needs 5 legs');
+  const tiles = h('div', { class: 'pl-tiles is-wide' },
+    tile('Legs in 15 darts or fewer', pc(L.in15_pct), L.legs ? clubOf(cl.in15_pct) : null),
+    tile('Won with the throw', pc(L.on_throw?.pct), side(L.on_throw, cl.hold_pct)),
+    tile('Won against the throw', pc(L.against?.pct), side(L.against, cl.break_pct)),
+    tile('Stray darts per leg', fmt(s.stray_per_leg, 1), isNum(s.stray_pct) ? `${pc(s.stray_pct)} of scoring darts` : null),
+    tile('Trebles per leg', fmt(s.trebles_per_leg, 1), 'while scoring'));
+  const clubR = cl.range_pct || [];
+  const rows = h('div', { class: 'pl-hbars' }, ranges.map((r, i) => h('div', { class: 'pl-hbar pl-rg' }, h('span', { class: 'pl-hbar-l' }, r.label),
+    h('span', { class: 'pl-rg-t' }, isNum(r.pct) ? h('i', { style: `width:${Math.min(100, r.pct)}%` }) : null,
+      isNum(clubR[i]) ? h('em', { style: `left:${Math.min(100, clubR[i])}%`, title: `club ${pc(clubR[i])}` }) : null),
+    h('span', { class: 'pl-hbar-v' }, r.visits ? `${pc(r.pct)} · ${r.finished}/${r.visits}` : '–'))));
+  return h('div', { class: 'pl-cols' },
+    panel('Darts per 501 leg',
+      bars.length ? h('div', { class: 'pl-hbars' }, bars) : muted('The leg bars need 5 legs of 501 that reach a double.'),
+      bars.length ? h('div', { class: 'pl-legend is-left' }, h('b', { class: 'pl-key is-a' }), 'to reach a double', h('b', { class: 'pl-key is-b2' }), 'from there until the leg is won') : null,
+      tiles),
+    panel('Visits that start on a finish', rows,
+      h('div', { class: 'pl-legend is-left' }, h('b', { class: 'pl-key is-ramp' }), 'checked out', h('i', { class: 'pl-rg-club' }), 'club')));
 }
 
 // --- Heat map ----------------------------------------------------------------------------------------------
@@ -505,6 +545,8 @@ export function compareView(p, c, members, period, onOpen) {
       ['Average', x => x.totals.average, club.average, 2, false], ['First 9', x => x.totals.first9, club.first9, 2, false],
       ['Checkout %', x => x.totals.checkout_pct, club.checkout_pct, 1, false], ['At a double %', x => x.detail.doubles.pct, club.double_pct, 1, false],
       ['Group radius (mm)', x => x.detail.spread?.radius, club.spread, 1, true], ['Treble %', x => x.detail.scoring.treble_pct, club.treble_pct, 1, false],
+      ['Stray darts %', x => x.detail.scoring.stray_pct, club.stray_pct, 1, true], ['Darts to a double', x => x.detail.legs?.to_double, club.to_double, 1, true],
+      ['Won with the throw %', x => x.detail.legs?.on_throw?.pct, club.hold_pct, 0, false],
       ['Consistency (±)', x => x.consistency, null, 1, true], ['Club rating', x => x.rating?.value, null, 0, false], ['Games', x => x.totals.games, null, 0, false]
     ];
     const better = (a, b, lower) => typeof a === 'number' && typeof b === 'number' && a !== b && (lower ? a < b : a > b);

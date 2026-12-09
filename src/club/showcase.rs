@@ -194,7 +194,7 @@ struct Heat {
 
 impl Heat {
     fn add(&mut self, d: &Dart) {
-        let (Some(x), Some(y)) = (d.x, d.y) else { return };
+        let Some((x, y)) = super::coach::spot(d) else { return };
         if x.abs() > HEAT_R || y.abs() > HEAT_R {
             return;
         }
@@ -844,8 +844,10 @@ mod tests {
         Game { id: id.into(), at, board: "Board 1".into(), variant: "X01".into(), base: 501, out_mode: "Double".into(), legs: 1, players: vec![a, b], ..Default::default() }
     }
 
+    /// A dart in the middle of its bed (off the board for a miss)
     fn dart(n: i64, m: i64, r: i64, l: i64, v: i64) -> Dart {
-        Dart { x: Some(0.0), y: Some(0.5), n, m, r, l, v, ..Default::default() }
+        let (x, y) = if n == 0 || m == 0 { (0.0, 180.0) } else { super::super::coach::target_point(n, m) };
+        Dart { x: Some(x / 170.0), y: Some(y / 170.0), n, m, r, l, v, ..Default::default() }
     }
 
     #[test]

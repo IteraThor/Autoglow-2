@@ -100,8 +100,30 @@ pub fn double_target(left: i64) -> Option<i64> {
     }
 }
 
+/// How far (mm) a dart's spot may sit outside the bed it scored: darts on a wire round either way
+const SPOT_SLACK: f64 = 4.0;
+
+/// Where a dart landed (board units), when that spot agrees with the bed it scored. A typed-in or
+/// corrected dart can carry a made-up spot: Autodarts puts some at the bull whatever they scored.
+pub fn spot(d: &Dart) -> Option<(f64, f64)> {
+    let (x, y) = (d.x?, d.y?);
+    let bed = |s: (i64, i64)| if s.0 == 0 || s.1 == 0 { (0, 0) } else { s };
+    let want = bed((d.n, d.m));
+    let (px, py) = (x * BOARD_MM, y * BOARD_MM);
+    let s = SPOT_SLACK;
+    let d2 = s * std::f64::consts::FRAC_1_SQRT_2;
+    let near = [(0.0, 0.0), (s, 0.0), (-s, 0.0), (0.0, s), (0.0, -s), (d2, d2), (d2, -d2), (-d2, d2), (-d2, -d2)];
+    near.iter().any(|(dx, dy)| bed(segment_at(px + dx, py + dy)) == want).then_some((x, y))
+}
+
 fn mm(d: &Dart) -> Option<(f64, f64)> {
-    Some((d.x? * BOARD_MM, d.y? * BOARD_MM))
+    spot(d).map(|(x, y)| (x * BOARD_MM, y * BOARD_MM))
+}
+
+/// A rate in % that leans on `prior` (%) as if `k` more tries had gone at that rate, so a few lucky
+/// or unlucky darts don't make a tip (empirical Bayes, as in Haugh & Wang's darts skill models)
+fn fair(hits: usize, n: usize, prior: f64, k: f64) -> f64 {
+    (hits as f64 + prior / 100.0 * k) / (n as f64 + k) * 100.0
 }
 
 fn r1(x: f64) -> f64 {
@@ -279,8 +301,31 @@ pub struct Acc {
     calm: (usize, usize),
     deciding: (usize, usize),
     other_legs: (usize, usize),
+    // Stray darts: scoring darts under 10 points (the 1 or 5 beside the 20, or off the board)
+    stray: usize,
+    // 501 double-out legs seen from their first dart, and their scoring darts' trebles and strays
+    legs: usize,
+    leg_trebles: usize,
+    leg_stray: usize,
+    // Per leg that got there: darts and points before the first dart at a double
+    to_double: (usize, i64, usize),
+    // Per leg won: darts from the first dart at a double to the checkout
+    closing: (usize, usize),
+    legs15: usize,
+    // Two players: legs (won, played) with the throw and against it, and their first 9 (points, darts)
+    on_throw: (usize, usize),
+    against: (usize, usize),
+    f9_on: (i64, usize),
+    f9_against: (i64, usize),
+    // Visits that began on a finish: (finished, visits) from 2–40, 41–100 and 101–170 (no bogeys)
+    ranges: [(usize, usize); 3],
     pub heat: Vec<(f64, f64, u8, i64)>,
 }
+
+/// Scoring darts under this many points are stray darts
+const STRAY_UNDER: i64 = 10;
+/// Finish ranges: visits that began on a score in each
+pub const RANGES: [(i64, i64, &str); 3] = [(2, 40, "2–40"), (41, 100, "41–100"), (101, 170, "101–170")];
 
 /// The visits of a list of darts, in order
 fn visits(darts: &[Dart]) -> Vec<&[Dart]> {
@@ -392,6 +437,13 @@ impl Acc {
                 };
                 self.bands[band] += 1;
             }
+            // A visit that began on a finish: did it finish?
+            if double_out && !BOGEYS.contains(&start) {
+                if let Some(slot) = RANGES.iter().position(|(lo, hi, _)| (*lo..=*hi).contains(&start)).map(|i| &mut self.ranges[i]) {
+                    slot.1 += 1;
+                    slot.0 += (!visit[0].b && start == visit.iter().map(Dart::points).sum::<i64>()) as usize;
+                }
+            }
             // Leaves: where the visit ended
             if double_out && !visit[0].b {
                 let end = start - visit.iter().map(Dart::points).sum::<i64>();
@@ -429,6 +481,7 @@ impl Acc {
                     self.t20 += (d.n == 20 && treble) as usize;
                     self.bed20 += (d.n == 20) as usize;
                     self.beside20 += (d.n == 1 || d.n == 5) as usize;
+                    self.stray += (d.points() < STRAY_UNDER) as usize;
                     if let Some(t) = self.treble_by_dart.get_mut(d.i as usize) {
                         t.0 += treble as usize;
                         t.1 += 1;
@@ -475,6 +528,80 @@ impl Acc {
                 }
             }
         }
+        // Whole legs: 501 double out, seen from the first dart
+        if !(double_out && g.base == 501) {
+            return;
+        }
+        for l in &legs_order {
+            let ds: Vec<&Dart> = p.throws.iter().filter(|d| d.l == *l).collect();
+            if ds.first().map_or(true, |d| d.r != g.base || d.v != 1 || d.i != 0) {
+                continue;
+            }
+            let won = winners.get(l) == Some(&me);
+            self.legs += 1;
+            self.legs15 += (won && ds.len() <= 15) as usize;
+            for d in ds.iter().filter(|d| d.r > 170) {
+                self.leg_trebles += (d.m == 3) as usize;
+                self.leg_stray += (d.points() < STRAY_UNDER) as usize;
+            }
+            if let Some(k) = ds.iter().position(|d| double_target(d.r).is_some()) {
+                self.to_double.0 += k;
+                self.to_double.1 += g.base - ds[k].r;
+                self.to_double.2 += 1;
+                if won {
+                    self.closing.0 += ds.len() - k;
+                    self.closing.1 += 1;
+                }
+            }
+            // Who had the throw: the first dart of the leg
+            if let Some(op) = opponent {
+                let started = op.iter().filter(|d| d.l == *l).map(|d| d.q).min().map_or(true, |q| ds[0].q < q);
+                let (legs, f9) = if started { (&mut self.on_throw, &mut self.f9_on) } else { (&mut self.against, &mut self.f9_against) };
+                legs.0 += won as usize;
+                legs.1 += 1;
+                f9.0 += ds.iter().take(9).filter(|d| !d.b).map(|d| d.points()).sum::<i64>();
+                f9.1 += ds.len().min(9);
+            }
+        }
+    }
+
+    pub fn stray_pct(&self) -> Option<f64> {
+        (self.scoring >= MIN_SCORING_DARTS).then(|| pct(self.stray, self.scoring)).flatten()
+    }
+
+    fn per_leg(&self, n: usize) -> Option<f64> {
+        (self.legs >= MIN_LEGS).then(|| r1(n as f64 / self.legs as f64))
+    }
+
+    /// Darts to the first dart at a double, per 501 leg
+    pub fn to_double(&self) -> Option<f64> {
+        (self.to_double.2 >= MIN_LEGS).then(|| r1(self.to_double.0 as f64 / self.to_double.2 as f64))
+    }
+
+    /// Darts from the first dart at a double to the checkout, per leg won
+    pub fn closing(&self) -> Option<f64> {
+        (self.closing.1 >= MIN_LEGS).then(|| r1(self.closing.0 as f64 / self.closing.1 as f64))
+    }
+
+    pub fn legs15_pct(&self) -> Option<f64> {
+        (self.legs >= MIN_LEGS).then(|| pct(self.legs15, self.legs)).flatten()
+    }
+
+    pub fn hold_pct(&self) -> Option<f64> {
+        (self.on_throw.1 >= MIN_LEGS).then(|| pct(self.on_throw.0, self.on_throw.1)).flatten()
+    }
+
+    pub fn break_pct(&self) -> Option<f64> {
+        (self.against.1 >= MIN_LEGS).then(|| pct(self.against.0, self.against.1)).flatten()
+    }
+
+    pub fn range_pct(&self, i: usize) -> Option<f64> {
+        let (h, n) = self.ranges[i];
+        (n >= MIN_RANGE_VISITS).then(|| pct(h, n)).flatten()
+    }
+
+    fn first9(f: (i64, usize)) -> Option<f64> {
+        (f.1 >= 9 * MIN_LEGS).then(|| r1(f.0 as f64 * 3.0 / f.1 as f64))
     }
 
     /// Spread around the group centre in mm: (left-right, up-down); None with too few visits
@@ -537,7 +664,18 @@ impl Acc {
                 "treble_pct": pct(self.trebles, self.scoring), "t20_pct": pct(self.t20, self.scoring),
                 "bed20_pct": pct(self.bed20, self.scoring), "beside20_pct": pct(self.beside20, self.scoring),
                 "treble_by_dart": self.treble_by_dart.iter().map(|(h, n)| pct(*h, *n)).collect::<Vec<_>>(),
+                "stray_pct": self.stray_pct(),
+                "stray_per_leg": self.per_leg(self.leg_stray), "trebles_per_leg": self.per_leg(self.leg_trebles),
             },
+            "legs": {
+                "legs": self.legs,
+                "to_double": self.to_double(), "to_double_average": (self.to_double.0 > 0 && self.to_double.2 >= MIN_LEGS).then(|| r1(self.to_double.1 as f64 * 3.0 / self.to_double.0 as f64)),
+                "closing": self.closing(), "won": self.closing.1,
+                "in15": self.legs15, "in15_pct": self.legs15_pct(),
+                "on_throw": {"won": self.on_throw.0, "played": self.on_throw.1, "pct": self.hold_pct(), "first9": Acc::first9(self.f9_on)},
+                "against": {"won": self.against.0, "played": self.against.1, "pct": self.break_pct(), "first9": Acc::first9(self.f9_against)},
+            },
+            "finish_range": RANGES.iter().enumerate().map(|(i, (_, _, label))| json!({"label": label, "finished": self.ranges[i].0, "visits": self.ranges[i].1, "pct": self.range_pct(i)})).collect::<Vec<_>>(),
             "aim": aim,
             "doubles": {
                 "attempts": att, "hits": self.checkouts, "pct": pct(self.checkouts, att),
@@ -569,6 +707,8 @@ fn r2_3(x: f64) -> f64 {
 const MIN_SPREAD_VISITS: usize = 10;
 const MIN_SCORING_DARTS: usize = 60;
 const MIN_DOUBLE_DARTS: usize = 10;
+const MIN_LEGS: usize = 5;
+const MIN_RANGE_VISITS: usize = 8;
 const HEAT_KEEP: usize = 3000;
 const AIM_CELLS: usize = 34;
 
@@ -738,6 +878,13 @@ fn club_numbers(games: &[Game], members: &BTreeMap<String, String>, from: i64) -
         "spread": mean(&|b| b.acc.group_radius()),
         "treble_pct": mean(&|b| b.acc.treble_pct()),
         "double_pct": mean(&|b| b.acc.double_pct()),
+        "stray_pct": mean(&|b| b.acc.stray_pct()),
+        "to_double": mean(&|b| b.acc.to_double()),
+        "closing": mean(&|b| b.acc.closing()),
+        "in15_pct": mean(&|b| b.acc.legs15_pct()),
+        "hold_pct": mean(&|b| b.acc.hold_pct()),
+        "break_pct": mean(&|b| b.acc.break_pct()),
+        "range_pct": (0..RANGES.len()).map(|i| mean(&|b| b.acc.range_pct(i))).collect::<Vec<_>>(),
     })
 }
 
@@ -767,16 +914,24 @@ fn tips(totals: &Bucket, d: &Value, acc: &Acc, club: &Value) -> Vec<Value> {
     let att = d["doubles"]["attempts"].as_u64().unwrap_or(0) as usize;
     // The double needed most, and the weakest double needed often
     let main = doubles.first().filter(|x| x["attempts"].as_u64().unwrap_or(0) >= 8).cloned();
+    let overall = d["doubles"]["pct"].as_f64().unwrap_or(0.0);
+    let n_of = |x: &Value, k: &str| x[k].as_u64().unwrap_or(0) as usize;
+    // A double's rate leaning on the player's own rate on all doubles
+    let fair_double = |x: &Value| fair(n_of(x, "hits"), n_of(x, "attempts"), overall, 12.0);
     let weak = doubles
         .iter()
-        .filter(|x| x["attempts"].as_u64().unwrap_or(0) as usize >= 12 && x["attempts"].as_u64().unwrap_or(0) as f64 >= att as f64 * 0.12)
-        .min_by(|a, b| a["pct"].as_f64().unwrap_or(0.0).partial_cmp(&b["pct"].as_f64().unwrap_or(0.0)).unwrap_or(std::cmp::Ordering::Equal))
+        .filter(|x| n_of(x, "attempts") >= 12 && n_of(x, "attempts") as f64 >= att as f64 * 0.12)
+        .min_by(|a, b| fair_double(a).partial_cmp(&fair_double(b)).unwrap_or(std::cmp::Ordering::Equal))
         .cloned();
-    if let (Some(c), Some(cc)) = (co, club_co) {
-        if totals.checkouts >= 20 && c + 5.0 < cc {
+    // Checkout leaning on the club's: 20 more tries at the club's rate
+    let co_fair = club_co.map(|cc| fair(totals.hits.max(0) as usize, totals.checkouts.max(0) as usize, cc, 20.0));
+    let mut checkout_tip = false;
+    if let (Some(c), Some(cc), Some(cf)) = (co, club_co, co_fair) {
+        if totals.checkouts >= 20 && cf + 5.0 < cc {
+            checkout_tip = true;
             let extra = main.as_ref().map(|m| format!(" Your most needed double is {} ({}/{}).", m["label"].as_str().unwrap_or(""), m["hits"], m["attempts"])).unwrap_or_default();
             out.push(tip(
-                (cc - c) * 1.5,
+                (cc - cf) * 1.5,
                 "work",
                 "checkout",
                 "Finishing costs you legs".into(),
@@ -788,8 +943,8 @@ fn tips(totals: &Bucket, d: &Value, acc: &Acc, club: &Value) -> Vec<Value> {
     }
     if let Some(w) = weak {
         let p = w["pct"].as_f64().unwrap_or(0.0);
-        let overall = d["doubles"]["pct"].as_f64().unwrap_or(0.0);
-        if p + 6.0 < overall || p < 12.0 {
+        let fp = fair_double(&w);
+        if fp + 6.0 < overall || (fp < 12.0 && fp + 2.0 < overall) {
             let mut miss = String::new();
             let (inside, outside) = (w["inside"].as_u64().unwrap_or(0), w["outside"].as_u64().unwrap_or(0));
             let wide = w["wide"].as_array().and_then(|x| x.first()).cloned();
@@ -802,7 +957,7 @@ fn tips(totals: &Bucket, d: &Value, acc: &Acc, club: &Value) -> Vec<Value> {
                 miss = format!(" Most misses go {}.", where_);
             }
             out.push(tip(
-                (overall - p).max(4.0) + 4.0,
+                (overall - fp).max(4.0) + 4.0,
                 "work",
                 "weak_double",
                 format!("{} needs work", w["label"].as_str().unwrap_or("")),
@@ -911,11 +1066,12 @@ fn tips(totals: &Bucket, d: &Value, acc: &Acc, club: &Value) -> Vec<Value> {
     }
     // Pressure
     let (pr, ca) = (&d["doubles"]["pressure"], &d["doubles"]["calm"]);
-    if pr["attempts"].as_u64().unwrap_or(0) >= 15 && ca["attempts"].as_u64().unwrap_or(0) >= 15 {
-        let gap = ca["pct"].as_f64().unwrap_or(0.0) - pr["pct"].as_f64().unwrap_or(0.0);
-        if gap >= 10.0 {
+    if n_of(pr, "attempts") >= 15 && n_of(ca, "attempts") >= 15 {
+        // Both lean on the player's rate on all doubles: a pressure gap from a handful of darts is luck
+        let gap = fair(n_of(ca, "hits"), n_of(ca, "attempts"), overall, 20.0) - fair(n_of(pr, "hits"), n_of(pr, "attempts"), overall, 20.0);
+        if gap >= 8.0 {
             out.push(tip(
-                gap / 2.0,
+                gap * 0.6,
                 "work",
                 "pressure",
                 "Doubles drop under pressure".into(),
@@ -944,9 +1100,116 @@ fn tips(totals: &Bucket, d: &Value, acc: &Acc, club: &Value) -> Vec<Value> {
             }
         }
     }
+    // Stray darts: cutting the bad darts raises the average faster than more trebles
+    // (PDC stats: missed trebles per leg track the win rate far more than missed doubles)
+    if let (Some(sp), Some(cs)) = (acc.stray_pct(), num(&club["stray_pct"])) {
+        let f = fair(acc.stray, acc.scoring, cs, 60.0);
+        if f >= cs + 4.0 {
+            out.push(tip(
+                (f - cs) * 1.2,
+                "work",
+                "stray",
+                "Too many stray darts".into(),
+                format!("{:.0}% of your scoring darts score under 10 points, the club's {:.0}%. Fewer of those raises your average faster than more trebles: keep the group tight around the treble.", sp, cs),
+                "grouping",
+                metric("stray_pct", "Stray darts", Some(sp), "%", "down"),
+            ));
+        }
+    }
+    // The two halves of a leg: getting to a double, then closing it out
+    if let (Some(td), Some(ctd)) = (acc.to_double(), num(&club["to_double"])) {
+        if acc.to_double.2 >= 10 && td >= ctd + 3.0 {
+            out.push(tip(
+                (td - ctd) * 1.5,
+                "work",
+                "to_double",
+                "Getting to a double takes long".into(),
+                format!("In a 501 leg you need {:.1} darts to reach a double, the club {:.1}. Legs are won in the scoring: every visit under 60 adds a visit to the leg.", td, ctd),
+                "scoring20",
+                metric("to_double", "Darts to a double", Some(td), "", "down"),
+            ));
+        }
+    }
+    if let (Some(cl), Some(ccl)) = (acc.closing(), num(&club["closing"])) {
+        if !checkout_tip && acc.closing.1 >= 10 && cl >= ccl + 2.0 {
+            out.push(tip(
+                (cl - ccl) * 2.0,
+                "work",
+                "closing",
+                "Closing out the leg takes long".into(),
+                format!("From your first dart at a double you need {:.1} darts to win the leg, the club {:.1}. That counts the darts at the double and the ones to set it up again after a miss.", cl, ccl),
+                "ladder",
+                metric("closing", "Darts to close a leg", Some(cl), "", "down"),
+            ));
+        }
+    }
+    // With the throw: the leg you start is the easiest to win (PDC stats: legs against the throw are
+    // far harder), so a slower start there costs the most
+    let (f9_on, f9_against) = (Acc::first9(acc.f9_on), Acc::first9(acc.f9_against));
+    if let (Some(on), Some(ag)) = (f9_on, f9_against) {
+        if acc.on_throw.1 >= 10 && acc.against.1 >= 10 && ag - on >= 8.0 {
+            out.push(tip(
+                (ag - on) / 2.0,
+                "work",
+                "throw",
+                "Slow starts with the throw".into(),
+                format!("Your first 9 with the throw is {:.1}, against it {:.1}. The leg you start is the easiest one to win: begin it with the same routine as any other visit.", on, ag),
+                "scoring20",
+                metric("f9_on", "First 9 with the throw", Some(on), "", "up"),
+            ));
+        }
+    }
+    // Finishes by range: which kind of finish lets the leg go
+    let club_ranges = club["range_pct"].as_array().cloned().unwrap_or_default();
+    let worst = (0..RANGES.len())
+        .filter(|i| !(*i == 0 && checkout_tip))
+        .filter_map(|i| {
+            let (h, n) = acc.ranges[i];
+            let cr = club_ranges.get(i).and_then(Value::as_f64)?;
+            (n >= 15).then(|| (cr - fair(h, n, cr, 10.0), i, cr))
+        })
+        .filter(|(gap, _, _)| *gap >= 8.0)
+        .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    if let Some((gap, i, cr)) = worst {
+        let (lo, hi, label) = RANGES[i];
+        let p = acc.range_pct(i).unwrap_or(0.0);
+        let (why, drill) = match i {
+            0 => ("That is all about the doubles: Bob's 27 trains every one.", "bobs27"),
+            1 => ("These take a single to leave your double, then the double: know your two-dart routes.", "ladder"),
+            _ => ("These start with a treble: T20, T19 and T18 have to work as finishing darts too, not only for scoring.", "scoring20"),
+        };
+        out.push(tip(
+            gap / 2.0,
+            "work",
+            "range",
+            format!("Finishes from {} let legs go", label),
+            format!("Starting a visit on {} to {} you finish {:.0}% of the time, the club {:.0}%. {}", lo, hi, p, cr, why),
+            drill,
+            json!({"key": format!("range:{}", i), "label": label, "value": p, "unit": "%", "better": "up"}),
+        ));
+    }
+    // The route: with a choice, leave the double that works for you
+    if let Some(m) = main.as_ref().filter(|m| m["target"] != 25 && n_of(m, "attempts") >= 15) {
+        let best = doubles
+            .iter()
+            .filter(|x| x["target"] != 25 && x["target"] != m["target"] && n_of(x, "attempts") >= 15)
+            .max_by(|a, b| fair_double(a).partial_cmp(&fair_double(b)).unwrap_or(std::cmp::Ordering::Equal));
+        if let Some(b) = best.filter(|b| fair_double(b) >= fair_double(m) + 8.0) {
+            let (bt, mt) = (b["target"].as_i64().unwrap_or(0), m["target"].as_i64().unwrap_or(0));
+            out.push(tip(
+                3.0 + (fair_double(b) - fair_double(m)) / 4.0,
+                "work",
+                "route",
+                format!("Set up {} when you can", b["label"].as_str().unwrap_or("")),
+                format!("{} is your best double ({:.0}%, {}/{}), {} only {:.0}%. When you have the choice, leave {} rather than {}.", b["label"].as_str().unwrap_or(""), b["pct"].as_f64().unwrap_or(0.0), b["hits"], b["attempts"], m["label"].as_str().unwrap_or(""), m["pct"].as_f64().unwrap_or(0.0), bt * 2, mt * 2),
+                "",
+                json!({"key": format!("double:{}", bt), "label": b["label"], "value": b["pct"], "unit": "%", "better": "up"}),
+            ));
+        }
+    }
     // Strengths, so the page isn't only about faults
-    if let (Some(c), Some(cc)) = (co, club_co) {
-        if totals.checkouts >= 20 && c >= cc + 5.0 {
+    if let (Some(c), Some(cc), Some(cf)) = (co, club_co, co_fair) {
+        if totals.checkouts >= 20 && cf >= cc + 5.0 {
             out.push(tip(1.0, "strength", "checkout", "Strong finisher".into(), format!("Checkout {:.0}% against the club's {:.0}%.", c, cc), "", metric("checkout_pct", "Checkout", Some(c), "%", "up")));
         }
     }
@@ -955,7 +1218,12 @@ fn tips(totals: &Bucket, d: &Value, acc: &Acc, club: &Value) -> Vec<Value> {
             out.push(tip(1.0, "strength", "grouping", "Tight grouping".into(), format!("Half your darts land within {:.0} mm of the group centre (club: {:.0} mm).", r, cr), "", metric("spread", "Group radius", Some(r1(r)), "mm", "down")));
         }
     }
-    if let Some(m) = main.filter(|m| m["pct"].as_f64().unwrap_or(0.0) >= 30.0) {
+    if let (Some(h), Some(ch)) = (acc.hold_pct(), num(&club["hold_pct"])) {
+        if acc.on_throw.1 >= 10 && fair(acc.on_throw.0, acc.on_throw.1, ch, 10.0) >= ch + 8.0 {
+            out.push(tip(1.0, "strength", "hold", "Holds the throw".into(), format!("You win {:.0}% of the legs you start, the club {:.0}%.", h, ch), "", metric("hold_pct", "Legs won with the throw", Some(h), "%", "up")));
+        }
+    }
+    if let Some(m) = main.filter(|m| fair_double(m) >= 30.0) {
         out.push(tip(0.8, "strength", "main_double", format!("{} is your double", m["label"].as_str().unwrap_or("")), format!("{:.0}% on your most needed double ({}/{}).", m["pct"].as_f64().unwrap_or(0.0), m["hits"], m["attempts"]), "", Value::Null));
     }
     out.sort_by(|a, b| b.weight.partial_cmp(&a.weight).unwrap_or(std::cmp::Ordering::Equal));
@@ -975,6 +1243,12 @@ fn metric_in(b: &Bucket, key: &str) -> Option<f64> {
         "bogey_pct" => d["leaves"]["bogey_pct"].as_f64(),
         "odd_pct" => d["leaves"]["odd_pct"].as_f64(),
         "pressure_pct" => d["doubles"]["pressure"]["pct"].as_f64(),
+        "stray_pct" => b.acc.stray_pct(),
+        "to_double" => b.acc.to_double(),
+        "closing" => b.acc.closing(),
+        "hold_pct" => b.acc.hold_pct(),
+        "f9_on" => Acc::first9(b.acc.f9_on),
+        k if k.starts_with("range:") => k[6..].parse::<usize>().ok().filter(|i| *i < RANGES.len()).and_then(|i| b.acc.range_pct(i)),
         k if k.starts_with("double:") => {
             let t: i64 = k[7..].parse().ok()?;
             let r = b.acc.doubles.get(&t)?;
