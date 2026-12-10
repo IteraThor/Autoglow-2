@@ -21,6 +21,8 @@ pub fn view(format: &str, state: &str) -> Value {
         players: NAMES.iter().take(n).map(|name| Player { name: (*name).into(), ..Default::default() }).collect(),
         groups: if format == "groups" { 2 } else { 0 },
         advance: 2,
+        // Shows the match for 3rd place where the format has one
+        third_place: true,
         ..Default::default()
     };
     let now = crate::led_thread::wall();

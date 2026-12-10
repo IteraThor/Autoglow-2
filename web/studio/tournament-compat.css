@@ -23,6 +23,8 @@
 .no-flex-gap .lb-b > * + * { margin-left: 3rem; }
 .no-flex-gap .ch > * + * { margin-left: 8rem; }
 .no-flex-gap .ch-s > * + * { margin-left: 2rem; }
+.no-flex-gap .ch-pod > * + * { margin-left: 2rem; }
+.no-flex-gap .ch-pod > div > * + * { margin-left: 1.6rem; }
 .no-flex-gap .tk-i > * + * { margin-left: 1.4rem; }
 /* The champion's road wraps, so every pill gets its own margin */
 .no-flex-gap .ch-road > * { margin: 0 1.2rem 1.2rem 0; }

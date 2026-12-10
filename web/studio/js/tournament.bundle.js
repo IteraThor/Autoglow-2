@@ -319,6 +319,7 @@
   var initials = (n) => (n || "?").trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   var clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   var fix1 = (v) => Number(v).toFixed(1);
+  var THIRD_PLACE = "3rd place";
   function av(p) {
     if (!p) return '<span class="av tbd"></span>';
     return p.img ? `<span class="av pic"><img src="${esc(p.img)}" alt="" decoding="async"></span>` : `<span class="av" style="--h:${hue(p.name)}">${esc(initials(p.name))}</span>`;
@@ -501,8 +502,15 @@
       return `<path class="${l.done ? "on" : ""}" vector-effect="non-scaling-stroke" d="M${(edge + dir * gx).toFixed(1)} ${(l.ky * 1e3).toFixed(1)}H${edge.toFixed(1)}V${(l.y * 1e3).toFixed(1)}H${(edge - dir * gx).toFixed(1)}"/>`;
     }).join("");
     const heads = Array.from({ length: cols }, (_, c) => nodes.filter((n) => n.col === c).map((n) => n.m)).map((ms, c) => ms.length ? `<span style="left:${c / cols * 100}%;width:${100 / cols}%">${esc(colTitle(ms))}</span>` : "").join("");
-    const boxes = nodes.map((n) => `<div class="bn${n.fin ? " fin" : ""}" data-k="bn-${n.m.id}" style="left:${n.col / cols * 100}%;width:${100 / cols}%;top:calc(${(n.y * 100).toFixed(3)}% - ${bh}rem)">${matchBox(M, n.m, tags)}</div>`).join("");
+    const boxes = nodes.map((n) => `<div class="bn${n.fin ? " fin" : ""}" data-k="bn-${n.m.id}" style="left:${n.col / cols * 100}%;width:${100 / cols}%;top:calc(${(n.y * 100).toFixed(3)}% - ${bh}rem)">${matchBox(M, n.m, tags)}</div>`).join("") + thirdBox(M, page, nodes, cols, bodyH, bh, tags);
     return `<div class="bk${split ? " split" : ""}" style="width:${W.toFixed(2)}rem;margin:0 auto;--bh:${bh.toFixed(2)}rem;--g:${g.toFixed(2)}rem;--bf:${bf.toFixed(2)}rem"><div class="bk-h">${heads}</div><div class="bk-b"><svg class="bk-l" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>${boxes}</div></div>`;
+  }
+  function thirdBox(M, page, nodes, cols, bodyH, bh, tags) {
+    const fin = nodes.find((n) => n.m === page.root.m);
+    const m = page.last && fin && M.matches.find((x) => x.label === THIRD_PLACE && x.stage === fin.m.stage && real(x));
+    if (!m) return "";
+    const y = Math.min(fin.y + (2 * bh + 5) / bodyH, 1 - (bh + 3.4) / bodyH);
+    return `<div class="bn third" data-k="bn-${m.id}" style="left:${fin.col / cols * 100}%;width:${100 / cols}%;top:calc(${(y * 100).toFixed(3)}% - ${bh}rem)">${matchBox(M, m, tags)}<span class="bn-l">${esc(m.label)}</span></div>`;
   }
   function bracketScenes(M, size) {
     const sets = M.format === "double_ko" ? [["Winners", ["wb", "gf"]], ["Losers", ["lb"]]] : M.format === "groups" ? [["Knockout", ["ko"]]] : [["Bracket", ["main"]]];
@@ -644,6 +652,19 @@
     <div class="lb-p ${size}">${M.entrants.map((p) => `<div class="lb-pl" data-k="lp-${esc(p.name)}" data-flip="lp-${esc(p.name)}" data-in>${av(p)}<b>${esc(p.name)}</b></div>`).join("")}</div>
     <div class="lb-b">${M.boards.map((b) => `<span class="${b.online === false ? "off" : ""}" data-k="lb-${b.number}" data-in><i></i>Board ${b.number}</span>`).join("")}<em>${M.boards.length ? `${M.boards.length} board${M.boards.length > 1 ? "s" : ""} ready` : "Boards are joining"}</em></div></div>`;
   }
+  function podium(M, last, side) {
+    var _a2, _b;
+    const out = [];
+    if (last && /final/i.test(last.label) && !/semi|quarter/i.test(last.label)) out.push(["2nd", last.sides[1 - side].player]);
+    const tp = M.results.find((m) => m.label === THIRD_PLACE);
+    if (tp) out.push(["3rd", (_a2 = tp.sides[tp.result.winner]) == null ? void 0 : _a2.player]);
+    else if (M.format === "double_ko") {
+      const lb = M.results.filter((m) => m.stage === "lb").sort((a, b) => b.round - a.round)[0];
+      if (lb) out.push(["3rd", (_b = lb.sides[1 - lb.result.winner]) == null ? void 0 : _b.player]);
+    }
+    const ps = out.map(([k, id]) => [k, id && M.players.get(id)]).filter(([, p]) => p);
+    return ps.length ? `<div class="ch-pod">${ps.map(([k, p]) => `<div class="p${k[0]}" data-in>${av(p)}<span><small>${k}</small><b>${esc(p.name)}</b></span></div>`).join("")}</div>` : "";
+  }
   function champion(M) {
     const c = M.champion;
     if (!c) return "";
@@ -660,7 +681,7 @@
       const i = m.sides.findIndex((s) => s.player === c.id);
       return `<span>${esc(m.label)} <b>${m.result.walkover ? "w/o" : `${m.result.legs[i]} \u2013 ${m.result.legs[1 - i]}`}</b> ${sideOf(M, m, 1 - i).text}</span>`;
     }).join("");
-    return `<div class="ch"><div class="ch-pic" data-in>${av(c)}</div><div class="ch-txt"><div class="ch-k" data-in>Champion</div><h1 data-in>${esc(c.name)}</h1>${c.nick ? `<div class="ch-n" data-in>\u201C${esc(c.nick)}\u201D</div>` : ""}${final}
+    return `<div class="ch"><div class="ch-pic" data-in>${av(c)}</div><div class="ch-txt"><div class="ch-k" data-in>Champion</div><h1 data-in>${esc(c.name)}</h1>${c.nick ? `<div class="ch-n" data-in>\u201C${esc(c.nick)}\u201D</div>` : ""}${final}${podium(M, last, side)}
     <div class="ch-s">${facts.map(([v, k]) => `<div data-in><b>${v}</b><small>${k}</small></div>`).join("")}</div><div class="ch-road" data-in>${road}</div></div></div>`;
   }
 

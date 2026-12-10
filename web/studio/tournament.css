@@ -164,6 +164,7 @@ h3 { font: 700 2.2rem var(--fl); letter-spacing: .16em; color: var(--muted); }
 .bm.live { box-shadow: 0 0 0 .3rem var(--live); }
 .bm.assigned { box-shadow: 0 0 0 .3rem var(--gold); }
 .bm-tag { position: absolute; left: .4rem; bottom: calc(100% + .6rem); font: 700 1.7rem/1 var(--fl); letter-spacing: .16em; color: var(--live); white-space: nowrap; }
+.bn-l { position: absolute; left: calc(var(--g) + .4rem); top: calc(100% + .6rem); font: 700 1.7rem/1 var(--fl); letter-spacing: .16em; color: var(--muted); white-space: nowrap; }
 .bm.assigned .bm-tag { color: var(--gold); }
 .bp { display: flex; align-items: center; gap: calc(var(--bh) * .16); height: var(--bh); padding-left: calc(var(--bh) * .16); --av: calc(var(--bh) * .66); font: 700 var(--bf)/1 var(--fc); }
 .bp + .bp { border-top: .1rem solid var(--line); }
@@ -328,6 +329,11 @@ h3 { font: 700 2.2rem var(--fl); letter-spacing: .16em; color: var(--muted); }
 .ch-road { display: flex; flex-wrap: wrap; gap: 1.2rem; max-width: 100rem; font: 600 2.6rem var(--fl); letter-spacing: .08em; color: var(--muted); }
 .ch-road span { padding: .4rem 1.6rem; border: .2rem solid var(--line); border-radius: 99rem; white-space: nowrap; }
 .ch-road b { color: var(--ink); }
+.ch-pod { display: flex; gap: 2rem; margin-top: 3rem; }
+.ch-pod > div { display: flex; align-items: center; gap: 1.6rem; padding: 1rem 3rem 1rem 1rem; border-radius: 99rem; background: var(--panel); --av: 8rem; min-width: 0; }
+.ch-pod small { display: block; font: 700 2.2rem/1.2 var(--fl); letter-spacing: .14em; color: #c0c6d0; }
+.ch-pod .p3 small { color: #d39a62; }
+.ch-pod b { display: block; font: 800 4.6rem/1 var(--fc); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40rem; }
 
 /* --- The highlights ticker along the bottom (js/tournament-ticker.js) --------------------------------- */
 .tk { position: absolute; right: 0; bottom: 0; left: 0; height: var(--tkh); display: flex; align-items: center; overflow: hidden; background: var(--panel); box-shadow: inset 0 .2rem 0 var(--accent); font: 700 3rem/1 var(--fc); white-space: nowrap; }
