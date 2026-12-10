@@ -82,12 +82,29 @@
   .field{display:grid;grid-template-columns:180px minmax(0,320px);gap:12px;align-items:center;margin-bottom:12px}.field label{color:#cacfd9;font-weight:600}
   table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle}th{color:var(--muted);font-weight:500;height:40px}
   /* Host: pick how it's played, then the lobby (players | boards, rules folded into a bar, start bar) */
-  .modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}
-  .mode{display:flex;flex-direction:column;gap:6px;padding:18px;border-radius:18px;border:2px solid transparent;background:var(--card);color:#fff;font:inherit;text-align:left;cursor:pointer;transition:all .15s;box-shadow:inset 0 -0.5px 0 0 rgba(255,255,255,.08)}
-  .mode:hover{border-color:var(--blue);background:#0b55df1f;transform:translateY(-2px)}
-  .mode.on{border-color:var(--blue);background:#0b55df33}
-  .mode svg{width:100%;height:74px;margin-bottom:8px;color:var(--blue2)}.mode b{font:400 26px/1 var(--display);text-transform:uppercase}
-  .mode .muted{font-size:13px}.mode .small{margin-top:auto;padding-top:6px;color:#8b91a0;font-weight:700}
+  /* Host setup: modes listed on the left, every rule a tile with its value big on the right */
+  .hs{display:grid;grid-template-columns:270px minmax(0,1fr);gap:20px;margin-top:20px;align-items:stretch}
+  .hs .modes{display:flex;flex-direction:column;gap:10px}
+  .mode{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:14px;border:2px solid transparent;background:var(--card);color:#fff;font:inherit;text-align:left;cursor:pointer;transition:all .15s;box-shadow:inset 0 -0.5px 0 0 rgba(255,255,255,.08)}
+  .mode:hover{border-color:var(--blue);background:#0b55df1f}
+  .mode.on{border-color:var(--blue);background:#0b55df33;align-items:flex-start}
+  .mode svg{width:46px;height:40px;flex:none;color:var(--blue2)}.mode b{display:block;font:400 22px/1.1 var(--display);text-transform:uppercase}
+  .mode .small{color:#8b91a0;font-weight:700}.mode p{margin:6px 0 0;font-size:13px;color:#cacfd9}
+  .hs .foot{margin-top:auto;padding:4px}
+  .hs .panel{padding:20px 24px;display:flex;flex-direction:column}.hs .rb{margin-bottom:22px}
+  .hs .sect{font:400 18px/1 var(--display);text-transform:uppercase;color:var(--blue2);letter-spacing:.5px;margin:18px 0 10px}.hs .sect:first-child{margin-top:0}
+  .tiles{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:10px}
+  .tl{background:#12151d;border-radius:14px;padding:10px 6px 10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+  .tl .lab{font-size:12px;color:var(--muted);font-weight:700}
+  .tl .val{display:flex;align-items:center;gap:2px}.tl .val b{flex:1;min-width:0;text-align:center;font:400 32px/1.1 var(--display);text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tl .val button{all:unset;cursor:pointer;width:24px;height:34px;flex:none;text-align:center;border-radius:8px;color:#7c8db0;font-size:20px;line-height:34px}
+  .tl .val button:hover{background:#ffffff14;color:#fff}.tl .val button:disabled{opacity:.25;cursor:default;background:none}
+  .tl.def .val b{color:#7c818c}
+  .tl .sub{font-size:11px;color:#8b91a0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tl.tg{justify-content:center;gap:10px;padding:12px 14px}.tl.tg .sw{font-size:13px}.tl.tg .sub{white-space:normal;text-align:left;margin-top:-4px}
+  .hs .go{margin-top:auto;padding-top:18px;border-top:1px solid var(--line);display:flex;align-items:center;gap:16px}.hs .go .muted{flex:1;font-size:13px}
+  .hs .go .btn{height:48px;padding:0 28px;font-size:16px;flex:none}
+  @media (max-width:860px){.hs{grid-template-columns:1fr}.hs .foot{display:none}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
   .lrules{margin:-10px 0 18px;color:var(--muted);font-weight:700;font-size:14px}
   .rules{padding:0;margin-bottom:16px}.rules>button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;padding:14px 20px;cursor:pointer;flex-wrap:wrap}
   .rules>button:hover .ed{color:#fff}.rules .k{font:400 20px/1 var(--display);text-transform:uppercase;color:var(--muted)}
@@ -701,11 +718,6 @@
   const ordinal = n => (window.agI18n.lang() === 'de' ? `${n}.` : `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10 < 4 ? n % 10 : 0]}`);
   const FORMAT_EN = { single_ko: 'Single KO', double_ko: 'Double KO', groups: 'Groups → KO', league: 'League', swiss: 'Swiss' };
   const DRAW_NAME = { list: 'As listed', random: 'Random draw', average: 'By average' };
-  const DRAW_HINT = {
-    list: 'Groups: the first players on the list are spread over the groups. Knockout: by group letter.',
-    random: 'Groups and knockout are drawn at random.',
-    average: 'Groups: the strongest club averages are spread over the groups, guests drawn in after them. Knockout: the best group results get the easiest opponents.',
-  };
   const FORMAT_NAME = new Proxy(FORMAT_EN, { get: (o, k) => (o[k] ? tr(o[k]) : undefined) });
 
   function matchBox(m, by = {}) {
@@ -883,11 +895,27 @@
   function modePage() {
     if (!lob || lob.tid) lob = { tid: '', format: 'single_ko', groups: 0, advance: 2, swiss_rounds: 0, return_round: false, third_place: false, draw: 'list', ko_legs: 0, semi_legs: 0, final_legs: 0, settings: { ...DEFAULT_SETTINGS } };
     const l = lob;
-    return `<div class="ph"><div><h1>${tr('Host a tournament')}</h1><div class="sub">${tr('Pick a mode and its rules. Players come next, in the lobby, where everything can still be changed.')}</div></div><div class="r"><button class="btn sec sm" data-act="screen" data-v="start">← ${tr('Back')}</button></div></div>
-      <div class="modes">${FORMATS.map(([k, n, d, ps]) => `<button class="mode ${k === l.format ? 'on' : ''}" data-act="mode" data-v="${k}"><svg viewBox="0 0 80 72" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" preserveAspectRatio="xMidYMid meet">${MODE_ART[k]}</svg><b>${tr(n)}</b><span class="muted">${tr(d)}</span><span class="small">${tr(ps)}</span></button>`).join('')}</div>
-      <div class="card rules open" style="margin-top:16px"><button style="cursor:default"><span class="k">${tr('Rules')}</span><span class="v">${rulesLine(l)}</span></button>${rulesBody(l)}</div>
-      <div class="card startbar"><div style="flex:1;min-width:220px" class="muted">${tr('Every match is a normal local X01 game in Autodarts, on as many boards as you have.')}</div><button class="btn" data-act="lopen">${tr('Open lobby')} →</button></div>`;
+    return `<div class="ph"><div><h1>${tr('Host a tournament')}</h1></div><div class="r"><button class="btn sec sm" data-act="screen" data-v="start">← ${tr('Back')}</button></div></div>
+      <div class="hs"><div class="modes">${FORMATS.map(([k, n, d, ps]) => `<button class="mode ${k === l.format ? 'on' : ''}" data-act="mode" data-v="${k}"><svg viewBox="0 0 80 72" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" preserveAspectRatio="xMidYMid meet">${MODE_ART[k]}</svg><div><b>${tr(n)}</b><span class="small">${tr(ps)}</span>${k === l.format ? `<p>${tr(d)}</p>` : ''}</div></button>`).join('')}
+        <div class="small muted foot">${tr('Every match is a normal local X01 game in Autodarts, on as many boards as you have.')}</div></div>
+      <div class="card panel"><div class="rb">${rulesBody(l)}</div>
+        <div class="go"><span class="muted">${tr('Pick a mode and its rules. Players come next, in the lobby, where everything can still be changed.')}</span><button class="btn" data-act="lopen">${tr('Open lobby')} →</button></div></div></div>`;
   }
+
+  /**
+   * One rule as a tile: its value big, ‹ › (words, wrap around) or − + (numbers, stop at the ends).
+   * opts: [value, shown, small line under it]. key: "l:groups" (lobby) or "s:legs" (game settings)
+   */
+  function tile(lab, key, opts) {
+    const [sc, k] = key.split(':');
+    const cur = String(sc === 's' ? lob.settings[k] : lob[k]);
+    const i = Math.max(0, opts.findIndex(o => String(o[0]) === cur));
+    const wrap = typeof opts[0][0] === 'string';
+    const btn = (d, ch) => `<button data-act="tstep" data-key="${key}" data-d="${d}" data-o="${esc(opts.map(o => o[0]).join('|'))}" ${!wrap && (i + d < 0 || i + d >= opts.length) ? 'disabled' : ''}>${ch}</button>`;
+    return `<div class="tl ${opts[i][0] === 0 ? 'def' : ''}"><span class="lab">${lab}</span><span class="val">${btn(-1, wrap ? '‹' : '−')}<b>${opts[i][1]}</b>${btn(1, wrap ? '›' : '+')}</span>${opts[i][2] ? `<span class="sub">${opts[i][2]}</span>` : ''}</div>`;
+  }
+  /** On/off rules in one tile: [name, key, on, small line] (the small line only when it is alone) */
+  const toggleTile = rows => `<div class="tl tg">${rows.map(([lab, key, on, sub]) => `<label class="sw"><input type="checkbox" data-l="${key}" ${on ? 'checked' : ''}><span></span>${lab}</label>${rows.length === 1 ? `<span class="sub">${sub}</span>` : ''}`).join('')}</div>`;
 
   /** The organizer's copy, taken from AutoGlow once per lobby (another PC may have opened it) */
   function lobbyState(t) {
@@ -934,9 +962,6 @@
       if (typing()) { paintLobbyBoards(); paintStartBar(); } else { lastJson = ''; render(); }
     }, now ? 0 : 500);
   }
-  const opt = (vals, cur) => vals.map(v => `<option ${String(v) === String(cur) ? 'selected' : ''}>${v}</option>`).join('');
-  const optKV = (vals, cur) => vals.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`).join('');
-  const firstTo = same => [[0, same], ...[2, 3, 4, 5, 6, 7].map(n => [n, tr('First to {n}', { n })])];
 
   /** One line for the rules: format, game and match length */
   function rulesLine(r) {
@@ -958,27 +983,28 @@
       <div class="card startbar" id="lstart">${startBar(t)}</div>`;
   }
 
-  /** Every setting but the format, which the mode cards above pick */
+  /** Every setting but the format, which the mode list picks: three rows of tiles */
   function rulesBody(l) {
     const s = l.settings, f = l.format;
-    return `<div class="body"><div class="ff">
-      ${f === 'groups' ? `<label>${tr('Groups')}<select data-l="groups">${optKV([[0, tr('Automatic')], ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => [n, n])], l.groups)}</select></label>
-        <label>${tr('Advance per group')}<select data-l="advance">${opt([1, 2, 3, 4], l.advance)}</select></label>
-        <label>${tr('Draw')}<select data-l="draw">${optKV(Object.entries(DRAW_NAME).map(([k, n]) => [k, tr(n)]), l.draw || 'list')}</select></label>
-        <div class="w small muted">${tr(DRAW_HINT[l.draw || 'list'])} ${tr('Players from the same group meet as late as possible in the knockout.')}</div>` : ''}
-      ${f === 'swiss' ? `<label>${tr('Rounds')}<select data-l="swiss_rounds">${optKV([[0, tr('Automatic')], ...[2, 3, 4, 5, 6, 7].map(n => [n, n])], l.swiss_rounds)}</select></label>` : ''}
-      <label>${tr('Base score')}<select data-s="base_score">${opt([301, 501, 701], s.base_score)}</select></label>
-      <label>In<select data-s="in_mode">${opt(['Straight', 'Double', 'Master'], s.in_mode)}</select></label>
-      <label>Out<select data-s="out_mode">${opt(['Straight', 'Double', 'Master'], s.out_mode)}</select></label>
-      <label>${tr('Legs (first to)')}<select data-s="legs">${opt([1, 2, 3, 4, 5, 6, 7], s.legs)}</select></label>
-      <label>${tr('Sets (first to)')}<select data-s="sets">${optKV([[0, tr('No sets')], ...[1, 2, 3, 4, 5].map(n => [n, n])], s.sets)}</select></label>
-      <label>Bull-off<select data-s="bull_off">${optKV([['Off', tr('Off')], ['Normal', 'WDF'], ['Official', 'PDC']], s.bull_off)}</select></label>
-      ${f === 'groups' ? `<label>${tr('Knockout')}<select data-l="ko_legs">${optKV(firstTo(tr('Same as groups')), l.ko_legs)}</select></label>` : ''}
-      ${f === 'league' || f === 'swiss' ? '' : `<label>${tr('Semi-finals')}<select data-l="semi_legs">${optKV(firstTo(tr('Same')), l.semi_legs)}</select></label>
-        <label>${tr('Final')}<select data-l="final_legs">${optKV(firstTo(tr('Same')), l.final_legs)}</select></label>`}
-      ${f === 'single_ko' || f === 'groups' ? `<label class="w ck sw"><input type="checkbox" data-l="third_place" ${l.third_place ? 'checked' : ''}><span></span>${tr('Play for 3rd place: the semi-final losers play one more match')}</label>` : ''}
-      ${f === 'groups' || f === 'league' ? `<label class="w ck sw"><input type="checkbox" data-l="return_round" ${l.return_round ? 'checked' : ''}><span></span>${tr('Return round: every pairing plays twice, the other player throws first')}</label>` : ''}
-      </div><div class="small muted" style="margin-top:14px">${esc(tr((FORMATS.find(x => x[0] === f) || [])[2] || ''))} ${s.sets ? tr('Legs are per set; the rounds count sets.') + ' ' : ''}${tr('The match length can still be changed while the tournament runs.')}</div></div>`;
+    const nums = (ns, sub) => ns.map(n => [n, n, sub]);
+    const same = sub => [[0, '=', sub], ...nums([2, 3, 4, 5, 6, 7])];
+    const words = ['Straight', 'Double', 'Master'].map(w => [w, w]);
+    const sect = (title, tiles) => tiles.length ? `<div class="sect">${title}</div><div class="tiles" style="--n:${Math.max(4, tiles.length)}">${tiles.join('')}</div>` : '';
+    const own = [];
+    if (f === 'groups') own.push(tile(tr('Groups'), 'l:groups', [[0, tr('Auto'), tr('groups of about 4')], ...nums([1, 2, 3, 4, 5, 6, 7, 8])]),
+      tile(tr('Advance per group'), 'l:advance', nums([1, 2, 3, 4])),
+      tile(tr('Draw'), 'l:draw', [['list', tr('List'), tr('Top of the list spread out')], ['random', tr('Random'), tr('Groups and knockout drawn')], ['average', tr('Average'), tr('Strongest spread out')]]));
+    if (f === 'swiss') own.push(tile(tr('Rounds'), 'l:swiss_rounds', [[0, tr('Auto')], ...nums([2, 3, 4, 5, 6, 7])]));
+    const toggles = [f === 'single_ko' || f === 'groups' ? [tr('3rd place match'), 'third_place', l.third_place, tr('Semi-final losers play once more')] : null,
+      f === 'groups' || f === 'league' ? [tr('Return round'), 'return_round', l.return_round, tr('Every pairing plays twice')] : null].filter(Boolean);
+    if (toggles.length) own.push(toggleTile(toggles));
+    return sect(tr('Game'), [tile(tr('Base score'), 's:base_score', nums([301, 501, 701])), tile('In', 's:in_mode', words), tile('Out', 's:out_mode', words),
+        tile('Bull-off', 's:bull_off', [['Off', tr('Off')], ['Normal', 'WDF'], ['Official', 'PDC']])])
+      + sect(tr('Match length · first to'), [tile('Legs', 's:legs', nums([1, 2, 3, 4, 5, 6, 7], +s.sets ? tr('per set') : '')),
+        tile('Sets', 's:sets', [[0, tr('None')], ...nums([1, 2, 3, 4, 5])]),
+        f === 'groups' ? tile(tr('Knockout'), 'l:ko_legs', same(tr('Same as groups'))) : '',
+        ...(f === 'league' || f === 'swiss' ? [] : [tile(tr('Semi-finals'), 'l:semi_legs', same(tr('Like the round before'))), tile(tr('Final'), 'l:final_legs', same(tr('Like the round before')))])].filter(Boolean))
+      + sect(esc(FORMAT_NAME[f] || ''), own);
   }
 
 
@@ -1429,6 +1455,16 @@
     }
     if (a === 'wizard') { screen = 'mode'; rerender(); }
     if (a === 'mode') { lob.format = v; rerender(); }
+    if (a === 'tstep') {
+      const [sc, k] = el.dataset.key.split(':');
+      const o = el.dataset.o.split('|'), into = sc === 's' ? lob.settings : lob;
+      const wrap = isNaN(+o[0]);
+      let i = o.indexOf(String(into[k])) + +el.dataset.d;
+      i = wrap ? (i + o.length) % o.length : Math.min(o.length - 1, Math.max(0, i));
+      into[k] = wrap ? o[i] : +o[i];
+      rerender();
+      saveLobby(true);
+    }
     if (a === 'lopen') {
       const d = lob;
       act('lobby-open', { format: d.format }, () => {
