@@ -13,6 +13,7 @@ pub const FORMATS: [&str; 5] = ["single_ko", "double_ko", "groups", "league", "s
 pub const MAX_LEAGUE: usize = 16;
 /// Groups → KO: who goes into which group, and who meets whom in the knockout.
 /// list: as typed (knockout by group letter); random: drawn; average: by club average (knockout by group results)
+/// Single / double KO: the seeding. list: as typed; random: drawn; average: by club average, guests after
 pub const DRAWS: [&str; 3] = ["list", "random", "average"];
 
 /// One Autodarts X01 game as the players set it up in the local-game screen
@@ -488,7 +489,7 @@ pub fn create(spec: &Spec, id: &str, now: f64) -> Result<Tournament, String> {
         ko_legs: if spec.format == "groups" { spec.ko_legs } else { 0 },
         return_round: spec.return_round && (spec.format == "groups" || spec.format == "league"),
         third_place: spec.third_place && (spec.format == "single_ko" || spec.format == "groups"),
-        draw: if spec.format == "groups" && !spec.draw.is_empty() { spec.draw.clone() } else { "list".into() },
+        draw: if matches!(spec.format.as_str(), "groups" | "single_ko" | "double_ko") && !spec.draw.is_empty() { spec.draw.clone() } else { "list".into() },
         draw_seed: rand::random(),
         created_at: now,
         ..Default::default()

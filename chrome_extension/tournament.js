@@ -718,6 +718,8 @@
   const ordinal = n => (window.agI18n.lang() === 'de' ? `${n}.` : `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10 < 4 ? n % 10 : 0]}`);
   const FORMAT_EN = { single_ko: 'Single KO', double_ko: 'Double KO', groups: 'Groups → KO', league: 'League', swiss: 'Swiss' };
   const DRAW_NAME = { list: 'As listed', random: 'Random draw', average: 'By average' };
+  /** Formats where the players can be drawn instead of seeded by the list */
+  const DRAWABLE = ['groups', 'single_ko', 'double_ko'];
   const FORMAT_NAME = new Proxy(FORMAT_EN, { get: (o, k) => (o[k] ? tr(o[k]) : undefined) });
 
   function matchBox(m, by = {}) {
@@ -968,7 +970,7 @@
     const s = r.settings || DEFAULT_SETTINGS;
     const len = matchLength(s);
     const extra = [r.format === 'groups' ? `${+r.groups ? tr('{n} groups', { n: r.groups }) : tr('groups of about 4')}, ${tr('{n} go through', { n: r.advance })}` : '',
-      r.format === 'groups' && r.draw && r.draw !== 'list' ? tr(DRAW_NAME[r.draw]) : '', r.return_round ? tr('return round') : '',
+      DRAWABLE.includes(r.format) && r.draw && r.draw !== 'list' ? tr(DRAW_NAME[r.draw]) : '', r.return_round ? tr('return round') : '',
       r.third_place && (r.format === 'single_ko' || r.format === 'groups') ? tr('3rd place match') : '',
       +r.final_legs ? tr('final first to {n}', { n: r.final_legs }) : ''].filter(Boolean);
     return `${esc(FORMAT_NAME[r.format] || '')} · X01 ${s.base_score} · ${esc(s.in_mode)} in · ${esc(s.out_mode)} out · ${len}${extra.length ? ` · ${esc(extra.join(' · '))}` : ''}`;
@@ -992,8 +994,10 @@
     const sect = (title, tiles) => tiles.length ? `<div class="sect">${title}</div><div class="tiles" style="--n:${Math.max(4, tiles.length)}">${tiles.join('')}</div>` : '';
     const own = [];
     if (f === 'groups') own.push(tile(tr('Groups'), 'l:groups', [[0, tr('Auto'), tr('groups of about 4')], ...nums([1, 2, 3, 4, 5, 6, 7, 8])]),
-      tile(tr('Advance per group'), 'l:advance', nums([1, 2, 3, 4])),
-      tile(tr('Draw'), 'l:draw', [['list', tr('List'), tr('Top of the list spread out')], ['random', tr('Random'), tr('Groups and knockout drawn')], ['average', tr('Average'), tr('Strongest spread out')]]));
+      tile(tr('Advance per group'), 'l:advance', nums([1, 2, 3, 4])));
+    if (DRAWABLE.includes(f)) own.push(tile(tr('Draw'), 'l:draw', f === 'groups'
+      ? [['list', tr('List'), tr('Top of the list spread out')], ['random', tr('Random'), tr('Groups and knockout drawn')], ['average', tr('Average'), tr('Strongest spread out')]]
+      : [['list', tr('List'), tr('List order is the seeding')], ['random', tr('Random'), tr('Bracket drawn at random')], ['average', tr('Average'), tr('Strongest meet last')]]));
     if (f === 'swiss') own.push(tile(tr('Rounds'), 'l:swiss_rounds', [[0, tr('Auto')], ...nums([2, 3, 4, 5, 6, 7])]));
     const toggles = [f === 'single_ko' || f === 'groups' ? [tr('3rd place match'), 'third_place', l.third_place, tr('Semi-final losers play once more')] : null,
       f === 'groups' || f === 'league' ? [tr('Return round'), 'return_round', l.return_round, tr('Every pairing plays twice')] : null].filter(Boolean);
@@ -1012,9 +1016,12 @@
     const tag = (p, i) => (p.member ? `<span class="tag mem" title="${tr('Local player: the games count for their stats')}">★ ${tr('Local player')}</span>`
       : `<button class="tag ${p.visitor ? 'vis' : ''}" data-act="pvis" data-i="${i}" title="${p.visitor ? tr('Guest: no stats. Click to save them as a local player.') : tr('Saved as a local player when the tournament starts. Click to make them a guest.')}">${p.visitor ? tr('Guest') : tr('New local player')}</button>`);
     const sub = p => [p.ad_name && p.ad_name.toUpperCase() !== p.name.toUpperCase() ? tr('in Autodarts: {name}', { name: esc(p.ad_name) }) : '', p.phone ? tr('signed up by phone') : ''].filter(Boolean).join(' · ');
-    // Groups drawn at the start: the list order doesn't count, so no seeding tools
-    const drawn = l.format === 'groups' && l.draw && l.draw !== 'list';
-    const seedbar = drawn ? `<div class="seedbar">${tr(l.draw === 'random' ? 'Groups are drawn at random when the tournament starts' : 'Groups are drawn by club average when the tournament starts')}</div>`
+    // Drawn at the start: the list order doesn't count, so no seeding tools
+    const drawn = DRAWABLE.includes(l.format) && l.draw && l.draw !== 'list';
+    const drawText = l.format === 'groups'
+      ? (l.draw === 'random' ? 'Groups are drawn at random when the tournament starts' : 'Groups are drawn by club average when the tournament starts')
+      : (l.draw === 'random' ? 'The bracket is drawn at random when the tournament starts' : 'The bracket is seeded by club average when the tournament starts; guests come after the local players');
+    const seedbar = drawn ? `<div class="seedbar">${tr(drawText)}</div>`
       : `<div class="seedbar">${tr('Seeding is the list order')}<span style="flex:1"></span><button class="btn sec sm" data-act="pshuffle">${tr('Shuffle')}</button>${l.roster && l.roster.length ? `<button class="btn sec sm" data-act="rseed">${tr('By club average')}</button>` : ''}</div>`;
     return `<div class="card"><h3>${tr('Players')} <span class="chip">${l.players.length} / 32</span><button class="btn sec sm padd-local" data-act="rpick">＋ ${tr('Add local player')}</button></h3>
       <div class="addbar"><input id="pnew" placeholder="${l.saveLocal ? tr('Type a name and press Enter') : tr('Guest name + Enter')}"><label class="sw" title="${tr('Off: a guest, their games stay out of the stats')}"><input type="checkbox" id="psavenew" ${l.saveLocal ? 'checked' : ''}><span></span>${tr('Save as local player')}</label><button class="btn" data-act="padd">${tr('Add')}</button><button class="btn sec sm" data-act="ppaste">${tr('Paste a list…')}</button></div>

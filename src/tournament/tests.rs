@@ -610,3 +610,35 @@ fn correcting_a_group_result_draws_the_knockout_again() {
     let qualified: HashSet<String> = t.groups.iter().flat_map(|g| group_table(&t, g).into_iter().take(2).map(|r| r.player)).collect();
     assert_eq!(after.into_iter().flatten().collect::<HashSet<_>>(), qualified);
 }
+
+#[test]
+fn knockout_seeded_by_average_keeps_the_strongest_apart_and_guests_last() {
+    for format in ["single_ko", "double_ko"] {
+        let mut s = spec(format, 8);
+        s.draw = "average".into();
+        // Listed weakest first; Player 1 and 2 are guests (no average)
+        for (i, p) in s.players.iter_mut().enumerate() {
+            p.avg = if i < 2 { 0.0 } else { 30.0 + 5.0 * i as f64 };
+        }
+        let t = create(&s, "t", 0.0).unwrap();
+        assert_eq!(t.draw, "average");
+        let by_seed: Vec<&str> = { let mut ps: Vec<_> = t.players.iter().collect(); ps.sort_by_key(|p| p.seed); ps.into_iter().map(|p| p.name.as_str()).collect() };
+        assert_eq!(&by_seed[..6], ["Player 8", "Player 7", "Player 6", "Player 5", "Player 4", "Player 3"], "{format}");
+        assert!(by_seed[6..].iter().all(|n| *n == "Player 1" || *n == "Player 2"), "{format}: guests last");
+        // Seed 1 meets the last seed in round 1, and seeds 1 and 2 sit in opposite halves
+        let first = |stage_ok: &dyn Fn(&str) -> bool| t.matches.iter().filter(|m| stage_ok(&m.stage) && m.round == 1).map(|m| m.sides.iter().map(|x| t.player(x.player.as_deref().unwrap_or("")).map_or(0, |p| p.seed)).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let r1 = first(&|st| st == "main" || st == "wb");
+        assert!(r1.iter().any(|m| m.contains(&1) && m.contains(&8)), "{format}: {r1:?}");
+        let half = |seed: i64| r1.iter().position(|m| m.contains(&seed)).unwrap() < r1.len() / 2;
+        assert_ne!(half(1), half(2), "{format}: {r1:?}");
+    }
+}
+
+#[test]
+fn league_and_swiss_ignore_the_draw() {
+    for format in ["league", "swiss"] {
+        let mut s = spec(format, 6);
+        s.draw = "average".into();
+        assert_eq!(create(&s, "t", 0.0).unwrap().draw, "list", "{format}");
+    }
+}
