@@ -452,3 +452,161 @@ fn a_regular_game_becomes_a_one_match_tournament_for_the_overlay() {
     cricket.insert("variant".into(), json!("Cricket"));
     assert!(agent::casual(&cricket, "me").is_none());
 }
+
+#[test]
+fn third_place_match_for_the_semi_final_losers() {
+    for (format, n) in [("single_ko", 4), ("single_ko", 7), ("groups", 8)] {
+        let mut s = spec(format, n);
+        s.third_place = true;
+        s.semi_legs = 3;
+        let mut t = create(&s, "t", 0.0).unwrap();
+        let semis: Vec<String> = t.matches.iter().filter(|m| m.label == "Semi-final").map(|m| m.id.clone()).collect();
+        let third = t.matches.iter().find(|m| m.label == "3rd place").expect("3rd place match").clone();
+        let fin = t.matches.iter().find(|m| m.label == "Final").unwrap().clone();
+        assert_eq!(third.sides.iter().map(|s| s.from.clone().unwrap()).collect::<Vec<_>>(), semis.iter().map(|id| format!("L:{}", id)).collect::<Vec<_>>());
+        assert!(third.order < fin.order && third.round == fin.round, "{format}: played before the final");
+        assert_eq!(t.settings_for(&third).legs, 3);
+        play_out(&mut t, 1, false);
+        assert_eq!(t.status, "finished");
+        assert_eq!(champion(&t).as_deref(), Some("P1"), "{format} {n}");
+        let third = t.get(&third.id).unwrap();
+        let r = third.result.as_ref().unwrap();
+        assert!(!r.walkover);
+        assert_eq!(third.sides[r.winner].player.as_deref(), Some("P3"), "{format} {n}");
+    }
+}
+
+#[test]
+fn no_third_place_match_unless_asked_or_too_few_players() {
+    assert!(!create(&spec("single_ko", 8), "t", 0.0).unwrap().matches.iter().any(|m| m.label == "3rd place"));
+    for (format, n) in [("single_ko", 3), ("double_ko", 8), ("league", 4)] {
+        let mut s = spec(format, n);
+        s.third_place = true;
+        assert!(!create(&s, "t", 0.0).unwrap().matches.iter().any(|m| m.label == "3rd place"), "{format} {n}");
+    }
+}
+
+fn group_of(t: &Tournament, p: &str) -> String {
+    t.groups.iter().find(|g| g.players.iter().any(|x| x == p)).map(|g| g.name.clone()).unwrap_or_default()
+}
+
+#[test]
+fn every_draw_plays_out_without_group_rematches_in_the_first_knockout_round() {
+    for draw in DRAWS {
+        for n in 5..=24 {
+            for groups in [0, 2, 3, 4] {
+                for advance in 1..=3 {
+                    let mut s = spec("groups", n);
+                    s.draw = draw.into();
+                    s.groups = groups;
+                    s.advance = advance;
+                    s.third_place = n % 2 == 0;
+                    for (i, p) in s.players.iter_mut().enumerate() {
+                        p.avg = if i % 3 == 0 { 0.0 } else { 40.0 + i as f64 };
+                    }
+                    let Ok(mut t) = create(&s, "t", 0.0) else { continue };
+                    play_out(&mut t, 2, true);
+                    assert_eq!(t.status, "finished", "{draw} {n} players, {groups} groups, {advance} advance");
+                    assert!(champion(&t).is_some());
+                    if t.groups.len() < 2 {
+                        continue;
+                    }
+                    let first = t.matches.iter().filter(|m| m.stage == "ko").map(|m| m.round).min().unwrap();
+                    for m in t.matches.iter().filter(|m| m.stage == "ko" && m.round == first && m.sides.iter().all(|s| s.player.is_some())) {
+                        let [a, b] = [0, 1].map(|i| group_of(&t, m.sides[i].player.as_ref().unwrap()));
+                        assert_ne!(a, b, "{draw} {n} players, {} groups, {advance} advance: {} is a rematch", t.groups.len(), m.id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn same_group_players_meet_as_late_as_possible() {
+    // 3 groups, 2 go through: used to be C1 against C2 in the first round
+    let mut s = spec("groups", 9);
+    s.groups = 3;
+    let t = create(&s, "t", 0.0).unwrap();
+    let ko: Vec<Vec<String>> = t.matches.iter().filter(|m| m.stage == "ko" && m.round == 1).map(|m| m.sides.iter().map(|s| s.from.clone().unwrap_or_default()).collect()).collect();
+    for pair in &ko {
+        let g: Vec<&str> = pair.iter().filter_map(|f| f.split(':').nth(1)).collect();
+        assert!(g.len() < 2 || g[0] != g[1], "{:?}", ko);
+    }
+    // 4 groups, 2 go through: a group's winner and runner-up in opposite halves, so they can only meet in the final
+    let mut s = spec("groups", 16);
+    s.groups = 4;
+    let t = create(&s, "t", 0.0).unwrap();
+    let half = |f: &str| {
+        let q = t.matches.iter().filter(|m| m.stage == "ko" && m.round == 1).position(|m| m.sides.iter().any(|s| s.from.as_deref() == Some(f))).unwrap();
+        q / 2
+    };
+    for g in ["A", "B", "C", "D"] {
+        assert_ne!(half(&format!("G:{}:1", g)), half(&format!("G:{}:2", g)), "group {g}");
+    }
+}
+
+#[test]
+fn draw_by_average_spreads_the_strongest_and_rewards_the_best_group_winner() {
+    let mut s = spec("groups", 8);
+    s.draw = "average".into();
+    s.groups = 2;
+    // Listed weakest first: the draw must not care about the list order
+    for (i, p) in s.players.iter_mut().enumerate() {
+        p.avg = 30.0 + 5.0 * i as f64;
+    }
+    let mut t = create(&s, "t", 0.0).unwrap();
+    let best = |k: usize| t.players.iter().find(|p| p.name == format!("Player {}", 8 - k)).unwrap().id.clone();
+    assert_ne!(group_of(&t, &best(0)), group_of(&t, &best(1)));
+    // Knockout sides wait for the draw until the groups are done
+    assert!(t.matches.iter().filter(|m| m.stage == "ko" && m.round == 1).all(|m| m.sides.iter().all(|s| s.from.as_deref().unwrap_or("").starts_with("Q:") && s.player.is_none())));
+    play_out(&mut t, 1, false);
+    assert_eq!(t.status, "finished");
+    // Group winners sorted by results: the one with the better leg difference plays the weaker runner-up
+    let ko1: Vec<&Match> = t.matches.iter().filter(|m| m.stage == "ko" && m.round == 1).collect();
+    assert_eq!(ko1.len(), 2);
+    for m in ko1 {
+        let [a, b] = [0, 1].map(|i| group_of(&t, m.sides[i].player.as_ref().unwrap()));
+        assert_ne!(a, b);
+    }
+}
+
+#[test]
+fn random_draw_is_the_same_when_worked_out_again() {
+    let mut s = spec("groups", 12);
+    s.draw = "random".into();
+    let mut t = create(&s, "t", 0.0).unwrap();
+    play_out(&mut t, 2, false);
+    let ko = |t: &Tournament| t.matches.iter().filter(|m| m.stage == "ko" && m.round == 1).map(|m| m.sides.iter().map(|s| s.player.clone()).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let before = ko(&t);
+    for m in t.matches.iter_mut().filter(|m| m.stage == "ko") {
+        for sd in m.sides.iter_mut().filter(|sd| sd.from.as_deref().unwrap_or("").starts_with("Q:")) {
+            sd.player = None;
+            sd.bye = false;
+        }
+    }
+    resolve(&mut t);
+    assert_eq!(ko(&t), before);
+}
+
+#[test]
+fn correcting_a_group_result_draws_the_knockout_again() {
+    let mut s = spec("groups", 8);
+    s.draw = "average".into();
+    s.groups = 2;
+    let mut t = create(&s, "t", 0.0).unwrap();
+    let ids: Vec<String> = t.matches.iter().filter(|m| m.stage == "group").map(|m| m.id.clone()).collect();
+    for id in &ids {
+        set_result(&mut t, id, MatchResult { legs: [2, 0], winner: 0, ..Default::default() }).unwrap();
+    }
+    let ko = |t: &Tournament| t.matches.iter().filter(|m| m.stage == "ko" && m.round == 1).flat_map(|m| m.sides.iter().map(|s| s.player.clone())).collect::<Vec<_>>();
+    let before = ko(&t);
+    assert!(before.iter().all(Option::is_some));
+    // The last group match the other way round changes who qualifies
+    set_result(&mut t, ids.last().unwrap(), MatchResult { legs: [0, 2], winner: 1, ..Default::default() }).unwrap();
+    let after = ko(&t);
+    assert!(after.iter().all(Option::is_some));
+    assert_ne!(before, after);
+    let qualified: HashSet<String> = t.groups.iter().flat_map(|g| group_table(&t, g).into_iter().take(2).map(|r| r.player)).collect();
+    assert_eq!(after.into_iter().flatten().collect::<HashSet<_>>(), qualified);
+}

@@ -72,7 +72,8 @@ pub async fn lobby(State(s): State<S>, req: Req) -> ApiResult {
 }
 
 pub async fn lobby_start(State(s): State<S>) -> ApiResult {
-    let players = s.tournaments.start_lobby().map_err(AppError::validation)?;
+    let avgs = s.club.summaries().into_iter().filter_map(|(id, v)| v["average"].as_f64().filter(|a| *a > 0.0).map(|a| (id, a))).collect();
+    let players = s.tournaments.start_lobby(&avgs).map_err(AppError::validation)?;
     let (added, failed) = profiles(&s, &players).await;
     let mut v = s.tournaments.local_view();
     v["profiles_added"] = json!(added);

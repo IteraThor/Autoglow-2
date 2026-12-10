@@ -104,7 +104,7 @@
   .lobby .card{padding:20px}.lobby h3{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px}.lobby h3 .chip{font-family:var(--sans)}
   .addbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.addbar input#pnew{flex:1;min-width:160px}
   .sw{display:inline-flex;align-items:center;gap:8px;cursor:pointer;color:#e3e5ea;font-weight:700;font-size:13px;user-select:none}
-  .sw input{position:absolute;opacity:0;width:0;height:0}.sw span{width:34px;height:20px;border-radius:99px;background:var(--chipbg);position:relative;transition:background .15s;box-shadow:inset 0 0 0 1px rgb(255 255 255 / .15)}
+  .sw input{position:absolute;opacity:0;width:0;height:0}.sw span{flex:none;width:34px;height:20px;border-radius:99px;background:var(--chipbg);position:relative;transition:background .15s;box-shadow:inset 0 0 0 1px rgb(255 255 255 / .15)}
   .sw span::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#cacfd9;transition:transform .15s}
   .sw input:checked+span{background:var(--yellow)}.sw.go input:checked+span{background:var(--green)}.sw input:checked+span::after{transform:translateX(14px);background:#01040b}
   .lobby h3 .padd-local{margin-left:auto;font-family:var(--sans)}
@@ -164,6 +164,7 @@
   .bracket{display:flex;gap:26px;overflow:auto;padding:4px 2px 10px}
   .round{display:flex;flex-direction:column;justify-content:space-around;gap:12px;min-width:200px}
   .round h5{margin:0;color:var(--muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  .round .tp{display:flex;flex-direction:column;gap:8px;margin-top:14px;padding-top:12px;border-top:1px dashed #ffffff1f}
   .m{background:var(--card);border:1px solid transparent;border-radius:12px;overflow:hidden;position:relative;box-shadow:inset 0 -0.5px 0 0 rgba(255,255,255,.08)}
   .m.live{border-color:var(--red)}.m .ref{position:absolute;right:8px;top:3px;font-size:10px;color:#707580;font-weight:700}
   .m .p{display:flex;justify-content:space-between;gap:8px;padding:6px 32px 6px 12px;font-weight:700}.m .p+.p{border-top:1px solid var(--line)}
@@ -693,11 +694,18 @@
     if (s.player) return esc(pname(s.player));
     if (s.bye) return `<span class="src">${tr('bye')}</span>`;
     const f = s.from || '';
-    const txt = f.startsWith('W:') ? tr('Winner {m}', { m: f.slice(2) }) : f.startsWith('L:') ? tr('Loser {m}', { m: f.slice(2) }) : f.startsWith('G:') ? tr('{place} Group {name}', { place: ordinal(+f.split(':')[2]), name: f.split(':')[1] }) : '—';
+    const txt = f.startsWith('W:') ? tr('Winner {m}', { m: f.slice(2) }) : f.startsWith('L:') ? tr('Loser {m}', { m: f.slice(2) }) : f.startsWith('G:') ? tr('{place} Group {name}', { place: ordinal(+f.split(':')[2]), name: f.split(':')[1] })
+      : f.startsWith('Q:') ? (f.split(':')[1] === '1' ? tr('A group winner') : tr('{place} of a group', { place: ordinal(+f.split(':')[1]) })) : '—';
     return `<span class="src">${esc(txt)}</span>`;
   }
   const ordinal = n => (window.agI18n.lang() === 'de' ? `${n}.` : `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10 < 4 ? n % 10 : 0]}`);
   const FORMAT_EN = { single_ko: 'Single KO', double_ko: 'Double KO', groups: 'Groups → KO', league: 'League', swiss: 'Swiss' };
+  const DRAW_NAME = { list: 'As listed', random: 'Random draw', average: 'By average' };
+  const DRAW_HINT = {
+    list: 'Groups: the first players on the list are spread over the groups. Knockout: by group letter.',
+    random: 'Groups and knockout are drawn at random.',
+    average: 'Groups: the strongest club averages are spread over the groups, guests drawn in after them. Knockout: the best group results get the easiest opponents.',
+  };
   const FORMAT_NAME = new Proxy(FORMAT_EN, { get: (o, k) => (o[k] ? tr(o[k]) : undefined) });
 
   function matchBox(m, by = {}) {
@@ -731,11 +739,15 @@
     return m.last_live || null;
   }
 
+  /** The semi-final losers' match: shown under the final, not as a round of its own */
+  const isThird = m => m.label === '3rd place';
+
   function bracketCols(ms, lu) {
     const rounds = [...new Set(ms.map(m => m.round))].sort((a, b) => a - b);
     return `<div class="bracket">${rounds.map(r => {
-      const rm = ms.filter(m => m.round === r).sort((a, b) => a.order - b.order);
-      return `<div class="round"><h5>${esc(srv(rm[0].label))}</h5>${rm.map(m => matchBox(m, lu)).join('')}</div>`;
+      const all = ms.filter(m => m.round === r).sort((a, b) => a.order - b.order);
+      const rm = all.filter(m => !isThird(m)), third = all.filter(isThird);
+      return `<div class="round"><h5>${esc(srv(rm[0].label))}</h5>${rm.map(m => matchBox(m, lu)).join('')}${third.map(m => `<div class="tp"><h5>${esc(srv(m.label))}</h5>${matchBox(m, lu)}</div>`).join('')}</div>`;
     }).join('')}</div>`;
   }
 
@@ -869,7 +881,7 @@
 
   /** Step 1 of hosting: the mode and its rules, kept in a draft until the lobby opens */
   function modePage() {
-    if (!lob || lob.tid) lob = { tid: '', format: 'single_ko', groups: 0, advance: 2, swiss_rounds: 0, return_round: false, ko_legs: 0, semi_legs: 0, final_legs: 0, settings: { ...DEFAULT_SETTINGS } };
+    if (!lob || lob.tid) lob = { tid: '', format: 'single_ko', groups: 0, advance: 2, swiss_rounds: 0, return_round: false, third_place: false, draw: 'list', ko_legs: 0, semi_legs: 0, final_legs: 0, settings: { ...DEFAULT_SETTINGS } };
     const l = lob;
     return `<div class="ph"><div><h1>${tr('Host a tournament')}</h1><div class="sub">${tr('Pick a mode and its rules. Players come next, in the lobby, where everything can still be changed.')}</div></div><div class="r"><button class="btn sec sm" data-act="screen" data-v="start">← ${tr('Back')}</button></div></div>
       <div class="modes">${FORMATS.map(([k, n, d, ps]) => `<button class="mode ${k === l.format ? 'on' : ''}" data-act="mode" data-v="${k}"><svg viewBox="0 0 80 72" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" preserveAspectRatio="xMidYMid meet">${MODE_ART[k]}</svg><b>${tr(n)}</b><span class="muted">${tr(d)}</span><span class="small">${tr(ps)}</span></button>`).join('')}</div>
@@ -884,7 +896,7 @@
     // AutoGlow's default name is English: it becomes the page's language
     const name = s.name || t.name;
     lob = { tid: t.id, name: name === 'Local Tournament' ? tr('Local Tournament') : name, format: s.format || 'single_ko', groups: s.groups || 0, advance: s.advance || 2, swiss_rounds: s.swiss_rounds || 0,
-      return_round: !!s.return_round, ko_legs: s.ko_legs || 0, semi_legs: s.semi_legs || 0, final_legs: s.final_legs || 0, settings: { ...DEFAULT_SETTINGS, ...(s.settings || {}) },
+      return_round: !!s.return_round, third_place: !!s.third_place, draw: s.draw || 'list', ko_legs: s.ko_legs || 0, semi_legs: s.semi_legs || 0, final_legs: s.final_legs || 0, settings: { ...DEFAULT_SETTINGS, ...(s.settings || {}) },
       players: (s.players || []).map(p => ({ name: p.name, ad_name: p.ad_name || '', visitor: !!p.visitor, member: p.member || '', phone: p.phone || 0 })), roster: null, saveLocal: false,
       phone_signup: !!s.phone_signup, phoneSeen: s.phone_count || 0, qr: null };
     clubApi('members').then(r => { lob.roster = r.players || []; }, () => { lob.roster = []; }).then(() => { paintPick(); if (!typing()) { lastJson = ''; render(); } });
@@ -894,7 +906,7 @@
     const l = lob;
     return { name: l.name, format: l.format, groups: +l.groups, advance: +l.advance, swiss_rounds: +l.swiss_rounds,
       settings: { ...l.settings, base_score: +l.settings.base_score, legs: +l.settings.legs, sets: +l.settings.sets },
-      semi_legs: +l.semi_legs, final_legs: +l.final_legs, ko_legs: +l.ko_legs, return_round: !!l.return_round,
+      semi_legs: +l.semi_legs, final_legs: +l.final_legs, ko_legs: +l.ko_legs, return_round: !!l.return_round, third_place: !!l.third_place, draw: l.draw || 'list',
       phone_signup: !!l.phone_signup, phone_seen: l.phoneSeen,
       players: l.players.map((p, i) => ({ name: p.name, ad_name: p.ad_name, visitor: !!p.visitor, member: p.member, phone: p.phone || 0, seed: i + 1 })) };
   }
@@ -930,7 +942,9 @@
   function rulesLine(r) {
     const s = r.settings || DEFAULT_SETTINGS;
     const len = matchLength(s);
-    const extra = [r.format === 'groups' ? `${+r.groups ? tr('{n} groups', { n: r.groups }) : tr('groups of about 4')}, ${tr('{n} go through', { n: r.advance })}` : '', r.return_round ? tr('return round') : '',
+    const extra = [r.format === 'groups' ? `${+r.groups ? tr('{n} groups', { n: r.groups }) : tr('groups of about 4')}, ${tr('{n} go through', { n: r.advance })}` : '',
+      r.format === 'groups' && r.draw && r.draw !== 'list' ? tr(DRAW_NAME[r.draw]) : '', r.return_round ? tr('return round') : '',
+      r.third_place && (r.format === 'single_ko' || r.format === 'groups') ? tr('3rd place match') : '',
       +r.final_legs ? tr('final first to {n}', { n: r.final_legs }) : ''].filter(Boolean);
     return `${esc(FORMAT_NAME[r.format] || '')} · X01 ${s.base_score} · ${esc(s.in_mode)} in · ${esc(s.out_mode)} out · ${len}${extra.length ? ` · ${esc(extra.join(' · '))}` : ''}`;
   }
@@ -949,7 +963,9 @@
     const s = l.settings, f = l.format;
     return `<div class="body"><div class="ff">
       ${f === 'groups' ? `<label>${tr('Groups')}<select data-l="groups">${optKV([[0, tr('Automatic')], ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => [n, n])], l.groups)}</select></label>
-        <label>${tr('Advance per group')}<select data-l="advance">${opt([1, 2, 3, 4], l.advance)}</select></label>` : ''}
+        <label>${tr('Advance per group')}<select data-l="advance">${opt([1, 2, 3, 4], l.advance)}</select></label>
+        <label>${tr('Draw')}<select data-l="draw">${optKV(Object.entries(DRAW_NAME).map(([k, n]) => [k, tr(n)]), l.draw || 'list')}</select></label>
+        <div class="w small muted">${tr(DRAW_HINT[l.draw || 'list'])} ${tr('Players from the same group meet as late as possible in the knockout.')}</div>` : ''}
       ${f === 'swiss' ? `<label>${tr('Rounds')}<select data-l="swiss_rounds">${optKV([[0, tr('Automatic')], ...[2, 3, 4, 5, 6, 7].map(n => [n, n])], l.swiss_rounds)}</select></label>` : ''}
       <label>${tr('Base score')}<select data-s="base_score">${opt([301, 501, 701], s.base_score)}</select></label>
       <label>In<select data-s="in_mode">${opt(['Straight', 'Double', 'Master'], s.in_mode)}</select></label>
@@ -960,7 +976,8 @@
       ${f === 'groups' ? `<label>${tr('Knockout')}<select data-l="ko_legs">${optKV(firstTo(tr('Same as groups')), l.ko_legs)}</select></label>` : ''}
       ${f === 'league' || f === 'swiss' ? '' : `<label>${tr('Semi-finals')}<select data-l="semi_legs">${optKV(firstTo(tr('Same')), l.semi_legs)}</select></label>
         <label>${tr('Final')}<select data-l="final_legs">${optKV(firstTo(tr('Same')), l.final_legs)}</select></label>`}
-      ${f === 'groups' || f === 'league' ? `<label class="w ck"><input type="checkbox" data-l="return_round" ${l.return_round ? 'checked' : ''}> ${tr('Return round: every pairing plays twice, the other player throws first')}</label>` : ''}
+      ${f === 'single_ko' || f === 'groups' ? `<label class="w ck sw"><input type="checkbox" data-l="third_place" ${l.third_place ? 'checked' : ''}><span></span>${tr('Play for 3rd place: the semi-final losers play one more match')}</label>` : ''}
+      ${f === 'groups' || f === 'league' ? `<label class="w ck sw"><input type="checkbox" data-l="return_round" ${l.return_round ? 'checked' : ''}><span></span>${tr('Return round: every pairing plays twice, the other player throws first')}</label>` : ''}
       </div><div class="small muted" style="margin-top:14px">${esc(tr((FORMATS.find(x => x[0] === f) || [])[2] || ''))} ${s.sets ? tr('Legs are per set; the rounds count sets.') + ' ' : ''}${tr('The match length can still be changed while the tournament runs.')}</div></div>`;
   }
 
@@ -969,12 +986,16 @@
     const tag = (p, i) => (p.member ? `<span class="tag mem" title="${tr('Local player: the games count for their stats')}">★ ${tr('Local player')}</span>`
       : `<button class="tag ${p.visitor ? 'vis' : ''}" data-act="pvis" data-i="${i}" title="${p.visitor ? tr('Guest: no stats. Click to save them as a local player.') : tr('Saved as a local player when the tournament starts. Click to make them a guest.')}">${p.visitor ? tr('Guest') : tr('New local player')}</button>`);
     const sub = p => [p.ad_name && p.ad_name.toUpperCase() !== p.name.toUpperCase() ? tr('in Autodarts: {name}', { name: esc(p.ad_name) }) : '', p.phone ? tr('signed up by phone') : ''].filter(Boolean).join(' · ');
+    // Groups drawn at the start: the list order doesn't count, so no seeding tools
+    const drawn = l.format === 'groups' && l.draw && l.draw !== 'list';
+    const seedbar = drawn ? `<div class="seedbar">${tr(l.draw === 'random' ? 'Groups are drawn at random when the tournament starts' : 'Groups are drawn by club average when the tournament starts')}</div>`
+      : `<div class="seedbar">${tr('Seeding is the list order')}<span style="flex:1"></span><button class="btn sec sm" data-act="pshuffle">${tr('Shuffle')}</button>${l.roster && l.roster.length ? `<button class="btn sec sm" data-act="rseed">${tr('By club average')}</button>` : ''}</div>`;
     return `<div class="card"><h3>${tr('Players')} <span class="chip">${l.players.length} / 32</span><button class="btn sec sm padd-local" data-act="rpick">＋ ${tr('Add local player')}</button></h3>
       <div class="addbar"><input id="pnew" placeholder="${l.saveLocal ? tr('Type a name and press Enter') : tr('Guest name + Enter')}"><label class="sw" title="${tr('Off: a guest, their games stay out of the stats')}"><input type="checkbox" id="psavenew" ${l.saveLocal ? 'checked' : ''}><span></span>${tr('Save as local player')}</label><button class="btn" data-act="padd">${tr('Add')}</button><button class="btn sec sm" data-act="ppaste">${tr('Paste a list…')}</button></div>
       <div class="plist">${l.players.length ? l.players.map((p, i) => `<div class="prow"><span class="n">${i + 1}</span>${avatar(p.name)}<div class="who"><b>${esc(p.name)}</b>${sub(p) ? `<span>${sub(p)}</span>` : ''}<span class="tag-in">${tag(p, i)}</span></div><span class="tag-r">${tag(p, i)}</span>
-          <span class="act"><button class="ib" data-act="pedit" data-i="${i}" title="${tr('Edit')}">✎</button><button class="ib" data-act="pup" data-i="${i}" title="${tr('Seed higher')}" ${i ? '' : 'disabled'}>↑</button><button class="ib" data-act="pdel" data-i="${i}" title="${tr('Remove')}">✕</button></span></div>`).join('')
+          <span class="act"><button class="ib" data-act="pedit" data-i="${i}" title="${tr('Edit')}">✎</button>${drawn ? '' : `<button class="ib" data-act="pup" data-i="${i}" title="${tr('Seed higher')}" ${i ? '' : 'disabled'}>↑</button>`}<button class="ib" data-act="pdel" data-i="${i}" title="${tr('Remove')}">✕</button></span></div>`).join('')
         : `<div class="muted" style="padding:28px 0;text-align:center">${tr('No players yet. Add local players or type a guest’s name.')}</div>`}</div>
-      ${l.players.length > 1 ? `<div class="seedbar">${tr('Seeding is the list order')}<span style="flex:1"></span><button class="btn sec sm" data-act="pshuffle">${tr('Shuffle')}</button>${l.roster && l.roster.length ? `<button class="btn sec sm" data-act="rseed">${tr('By club average')}</button>` : ''}</div>` : ''}
+      ${l.players.length > 1 ? seedbar : ''}
       </div>`;
   }
 
@@ -1170,7 +1191,7 @@
     }
     const box = (m) => {
       if (m.state === 'pending' || !m.sides.every(s => s.player)) {
-        return { m, kind: 'no', why: m.sides.some(s => !s.player && (s.from || '').startsWith('G:')) ? tr('Starts when the groups are done') : tr('Waiting for earlier results') };
+        return { m, kind: 'no', why: m.sides.some(s => !s.player && /^[GQ]:/.test(s.from || '')) ? tr('Starts when the groups are done') : tr('Waiting for earlier results') };
       }
       if (m.state === 'done') {
         const r = m.result;
@@ -1194,8 +1215,9 @@
         const xs = boxes.filter(x => x.m.stage === st);
         const rounds = [...new Set(xs.map(x => x.m.round))].sort((p, q) => p - q);
         return rounds.map((r) => {
-          const col = xs.filter(x => x.m.round === r).sort((p, q) => p.m.order - q.m.order);
-          return { label: srv(col[0].m.label.replace(/^Group \S+ · /, '')), boxes: col, cur: col.some(x => x.kind === 'pick' || x.kind === 'live') };
+          const all = xs.filter(x => x.m.round === r).sort((p, q) => p.m.order - q.m.order);
+          const col = all.filter(x => !isThird(x.m)), third = all.filter(x => isThird(x.m));
+          return { label: srv(col[0].m.label.replace(/^Group \S+ · /, '')), boxes: col, third, cur: all.some(x => x.kind === 'pick' || x.kind === 'live') };
         });
       }),
       // The losers' side opens once its first players are known
@@ -1237,7 +1259,7 @@
     const bs = live || x.kind === 'done' ? [] : linedUp(m, by);
     const cls = x.kind === 'pick' ? '' : x.kind;
     // Still empty: '–', or the group place it waits for
-    const nm = i => (m.sides[i].player || (m.sides[i].from || '').startsWith('G:') ? sideName(m, i) : '–');
+    const nm = i => (m.sides[i].player || /^[GQ]:/.test(m.sides[i].from || '') ? sideName(m, i) : '–');
     return `<div class="pk ${cls}${bs.length ? ' by' : ''}"${bs.length ? ` style="--bc:${boardColor(bs[0])}"` : ''} data-act="pick" data-m="${esc(m.id)}" data-why="${esc(x.why)}">${[0, 1].map(i => `<div class="p ${win === i ? 'w' : ''}"><span>${nm(i)}</span><span class="s">${sc(i)}</span></div>`).join('')}${tag ? `<div class="t">${tag}</div>` : bs.length ? `<div class="t bt">${boardTags(bs, data.node.id)}</div>` : ''}</div>`;
   }
 
@@ -1286,7 +1308,7 @@
 
   /** Double KO shows one side at a time: Winners, or Losers once it has players */
   function bracketStrips(r, sel, by) {
-    const strip = x => `<div class="bracket pkb">${x.cols.map(c => `<div class="round ${c.cur ? 'cur' : ''}"><h5>${esc(c.label)}</h5><div class="rb">${c.boxes.map(b => pickBox(b, sel, by)).join('')}</div></div>`).join('')}</div>`;
+    const strip = x => `<div class="bracket pkb">${x.cols.map(c => `<div class="round ${c.cur ? 'cur' : ''}"><h5>${esc(c.label)}</h5><div class="rb">${c.boxes.map(b => pickBox(b, sel, by)).join('')}</div>${c.third.map(b => `<div class="tp"><h5>${esc(srv(b.m.label))}</h5>${pickBox(b, sel, by)}</div>`).join('')}</div>`).join('')}</div>`;
     const t = T();
     if (t && t.format === 'groups') return groupsView(t, r, by, strip);
     const lb = r.stages.find(x => x.key === 'lb');
@@ -1433,7 +1455,7 @@
     }
     if (a === 'ppaste') {
       dialog(`<h3>${tr('Paste players')}</h3><div class="muted small" style="margin-bottom:8px">${tr('One name per line, best seed first')}</div><textarea id="plist"></textarea>
-        <label class="row small" style="margin-top:10px;color:#e3e5ea"><input type="checkbox" id="plsave" ${lob.saveLocal ? 'checked' : ''}> ${tr('Save all as local players')}</label>
+        <label class="sw" style="margin-top:10px"><input type="checkbox" id="plsave" ${lob.saveLocal ? 'checked' : ''}><span></span>${tr('Save all as local players')}</label>
         <div class="row" style="margin-top:12px"><button class="btn" data-act="ppaste-ok">${tr('Add')}</button><button class="btn sec" data-act="close">${tr('Cancel')}</button></div>`);
     }
     if (a === 'ppaste-ok') {
@@ -1465,7 +1487,7 @@
       dialog(`<h3>${tr('Edit player')}</h3><div class="ff">
         ${p.member ? '' : `<label class="w">${tr('Name')}<input id="pe-name" value="${esc(p.name)}"></label>`}
         <label class="w">${tr('Name in Autodarts')}<input id="pe-ad" value="${esc(p.ad_name)}" placeholder="${esc(p.name.toUpperCase())}"><span class="small muted" style="font-weight:500">${tr('Guests: Autodarts writes their name in capitals, which is fine.')}</span></label>
-        ${p.member ? '' : `<label class="w ck"><input type="checkbox" id="pe-vis" ${p.visitor ? 'checked' : ''}> ${tr('Visitor: no club profile, games not in the club stats')}</label>`}</div>
+        ${p.member ? '' : `<label class="w ck sw"><input type="checkbox" id="pe-vis" ${p.visitor ? 'checked' : ''}><span></span>${tr('Visitor: no club profile, games not in the club stats')}</label>`}</div>
         <div class="row" style="margin-top:14px"><button class="btn" data-act="pedit-ok" data-i="${i}">${tr('Save')}</button><button class="btn sec" data-act="close">${tr('Cancel')}</button></div>`);
     }
     if (a === 'pedit-ok') {

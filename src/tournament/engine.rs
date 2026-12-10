@@ -1,6 +1,8 @@
 //! Tournament rules: knockout brackets (single and double), round-robin groups, Swiss pairing,
 //! results with corrections, and handing ready matches to free boards. Pure data, no I/O.
 
+use rand::seq::SliceRandom;
+use rand::{rngs::StdRng, SeedableRng};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -9,6 +11,9 @@ pub const MAX_PLAYERS: usize = 32;
 pub const FORMATS: [&str; 5] = ["single_ko", "double_ko", "groups", "league", "swiss"];
 /// Everyone against everyone in one table: 16 players are already 120 matches
 pub const MAX_LEAGUE: usize = 16;
+/// Groups → KO: who goes into which group, and who meets whom in the knockout.
+/// list: as typed (knockout by group letter); random: drawn; average: by club average (knockout by group results)
+pub const DRAWS: [&str; 3] = ["list", "random", "average"];
 
 /// One Autodarts X01 game as the players set it up in the local-game screen
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -46,10 +51,13 @@ pub struct Player {
     pub member: String,
     /// Put themselves on the list by scanning the lobby's QR code: their sign-up number (0 = no)
     pub phone: i64,
+    /// Club three-dart average when the tournament started (0 = none, e.g. a guest); the host fills it in
+    pub avg: f64,
 }
 
 /// One side of a match: a known player, a bye, or where the player will come from
-/// ("W:M5" winner of M5, "L:M5" loser of M5, "G:A:2" second of group A)
+/// ("W:M5" winner of M5, "L:M5" loser of M5, "G:A:2" second of group A, "Q:2:0" the first of the
+/// second-placed players once the groups are done and drawn)
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct Side {
@@ -139,6 +147,12 @@ pub struct Tournament {
     pub swiss_rounds: i64,
     /// Groups and league: every pairing is played twice
     pub return_round: bool,
+    /// Single KO and groups: the semi-final losers play for 3rd place
+    pub third_place: bool,
+    /// Groups: list, random or average (see DRAWS)
+    pub draw: String,
+    /// Fixes the random knockout draw, so working it out again gives the same bracket
+    pub draw_seed: u64,
     pub boards: Vec<Board>,
     pub created_at: f64,
     pub host_node: String,
@@ -169,12 +183,18 @@ pub struct Spec {
     pub swiss_rounds: i64,
     /// Groups and league: play every pairing twice
     pub return_round: bool,
+    /// Single KO and groups: the semi-final losers play for 3rd place
+    pub third_place: bool,
+    /// Groups: list, random or average (see DRAWS); empty = list
+    pub draw: String,
     /// Lobby: players may add themselves from a phone (QR code)
     pub phone_signup: bool,
     /// Phone sign-ups so far (the server counts) and the last one the organizer's page has taken in
     pub phone_count: i64,
     pub phone_seen: i64,
 }
+
+pub const THIRD_PLACE: &str = "3rd place";
 
 fn is_final_label(l: &str) -> bool {
     l == "Final" || l.starts_with("Grand final")
@@ -228,7 +248,7 @@ impl Tournament {
         let mut s = self.settings.clone();
         let longer = if is_final_label(&m.label) && self.final_legs > 0 {
             self.final_legs
-        } else if m.label.ends_with("emi-final") && self.semi_legs > 0 {
+        } else if (m.label.ends_with("emi-final") || m.label == THIRD_PLACE) && self.semi_legs > 0 {
             self.semi_legs
         } else if m.stage == "ko" {
             self.ko_legs
@@ -262,6 +282,11 @@ impl Tournament {
             round += 1;
             let n = cur.len() / 2;
             let mut next = Vec::new();
+            // Before the final, so a single board plays it first and the final stays the last match
+            if n == 1 && self.third_place && seeds.len() >= 4 {
+                let l = |id: &str| Side { from: Some(format!("L:{}", id)), ..Default::default() };
+                self.new_match(stage, round, THIRD_PLACE.into(), [l(&cur[0]), l(&cur[1])]);
+            }
             for i in 0..n {
                 let s = |id: &str| Side { from: Some(format!("W:{}", id)), ..Default::default() };
                 let label = format!("{}{}", prefix, ko_label(n));
@@ -358,9 +383,18 @@ impl Tournament {
             }
         }
         let mut seeds = Vec::new();
-        for rank in 1..=advance {
-            for g in &gs {
-                seeds.push(Side { from: Some(format!("G:{}:{}", g.name, rank)), ..Default::default() });
+        if self.draw == "list" {
+            // Known now: by group letter, same-group players kept apart
+            let tiers: Vec<Vec<(String, String)>> = (1..=advance).map(|rank| gs.iter().map(|g| (g.name.clone(), format!("G:{}:{}", g.name, rank))).collect()).collect();
+            for tier in keep_groups_apart(tiers) {
+                seeds.extend(tier.into_iter().map(|(_, f)| Side { from: Some(f), ..Default::default() }));
+            }
+        } else {
+            // Drawn once the groups are done
+            for rank in 1..=advance {
+                for i in 0..gs.len() {
+                    seeds.push(Side { from: Some(format!("Q:{}:{}", rank, i)), ..Default::default() });
+                }
             }
         }
         self.groups = gs;
@@ -404,6 +438,9 @@ pub fn validate(spec: &Spec) -> Result<(), String> {
     }
     if !(1..=11).contains(&s.legs) || !(0..=7).contains(&s.sets) {
         return Err("Legs must be 1 to 11, sets 0 to 7".into());
+    }
+    if !spec.draw.is_empty() && !DRAWS.contains(&spec.draw.as_str()) {
+        return Err("Pick how players are drawn".into());
     }
     if spec.format == "league" && n > MAX_LEAGUE {
         return Err(format!("A league is at most {} players ({} matches). Use groups for more.", MAX_LEAGUE, MAX_LEAGUE * (MAX_LEAGUE - 1) / 2));
@@ -450,6 +487,9 @@ pub fn create(spec: &Spec, id: &str, now: f64) -> Result<Tournament, String> {
         final_legs: spec.final_legs,
         ko_legs: if spec.format == "groups" { spec.ko_legs } else { 0 },
         return_round: spec.return_round && (spec.format == "groups" || spec.format == "league"),
+        third_place: spec.third_place && (spec.format == "single_ko" || spec.format == "groups"),
+        draw: if spec.format == "groups" && !spec.draw.is_empty() { spec.draw.clone() } else { "list".into() },
+        draw_seed: rand::random(),
         created_at: now,
         ..Default::default()
     };
@@ -461,6 +501,18 @@ pub fn create(spec: &Spec, id: &str, now: f64) -> Result<Tournament, String> {
         }
     }
     players.sort_by_key(|p| p.seed);
+    // The group draw: the snake below spreads the first players over the groups
+    let mut rng = StdRng::seed_from_u64(t.draw_seed);
+    if t.draw == "random" {
+        players.shuffle(&mut rng);
+    } else if t.draw == "average" {
+        // Strongest first; players without an average (guests) drawn into the places after them
+        let (mut known, mut rest): (Vec<Player>, Vec<Player>) = players.into_iter().partition(|p| p.avg > 0.0);
+        known.sort_by(|a, b| b.avg.total_cmp(&a.avg));
+        rest.shuffle(&mut rng);
+        known.extend(rest);
+        players = known;
+    }
     for (i, p) in players.iter_mut().enumerate() {
         p.id = format!("P{}", i + 1);
         p.seed = i as i64 + 1;
@@ -706,8 +758,120 @@ fn withdrawn(t: &Tournament, p: &Option<String>) -> bool {
     p.as_ref().and_then(|id| t.player(id)).map_or(false, |x| x.withdrawn)
 }
 
+/// The round in which two bracket slots can first meet (1 = first round)
+fn meet_round(a: usize, b: usize) -> u32 {
+    usize::BITS - (a ^ b).leading_zeros()
+}
+
+/// Seeds go into the knockout tier by tier (all group winners, then all runners-up, ...), each tier
+/// in its intended order (best first). Reorders each tier as little as possible so players from the
+/// same group meet as late as possible: never in the first round when it can be helped.
+/// Items are (group, value).
+pub fn keep_groups_apart<T: Clone>(tiers: Vec<Vec<(String, T)>>) -> Vec<Vec<(String, T)>> {
+    let n: usize = tiers.iter().map(Vec::len).sum();
+    let size = n.next_power_of_two().max(2);
+    let rounds = size.trailing_zeros();
+    // Bracket slot of each seed number (1-based)
+    let mut slot = vec![0; size + 1];
+    for (i, s) in seed_order(size).into_iter().enumerate() {
+        slot[s] = i;
+    }
+    let mut placed: Vec<(String, usize)> = Vec::new();
+    let mut out = Vec::new();
+    let mut first = 1;
+    for tier in tiers {
+        let k = tier.len();
+        let mut best: Vec<usize> = (0..k).collect();
+        if k <= 8 && !placed.is_empty() {
+            // cost[pos][item]: same-group meetings (a round earlier weighs more than every later
+            // meeting together), then how far the item moves from its intended place
+            let cost: Vec<Vec<u64>> = (0..k)
+                .map(|pos| {
+                    let at = slot[first + pos];
+                    (0..k)
+                        .map(|item| {
+                            let clash: u64 = placed.iter().filter(|(g, _)| *g == tier[item].0).map(|(_, other)| 1u64 << (6 * (rounds - meet_round(at, *other)))).sum();
+                            (clash << 10) + pos.abs_diff(item) as u64
+                        })
+                        .collect()
+                })
+                .collect();
+            // Cheapest assignment by depth-first search, cutting branches that can't win
+            let floor: Vec<u64> = (0..=k).map(|p| (p..k).map(|q| *cost[q].iter().min().unwrap()).sum()).collect();
+            fn dfs(pos: usize, used: &mut Vec<bool>, cur: &mut Vec<usize>, sum: u64, cost: &[Vec<u64>], floor: &[u64], best: &mut (u64, Vec<usize>)) {
+                if sum + floor[pos] >= best.0 {
+                    return;
+                }
+                if pos == cost.len() {
+                    *best = (sum, cur.clone());
+                    return;
+                }
+                // Items closest to their intended place first: good answers come early
+                let mut items: Vec<usize> = (0..cost.len()).filter(|&i| !used[i]).collect();
+                items.sort_by_key(|&i| cost[pos][i]);
+                for i in items {
+                    used[i] = true;
+                    cur.push(i);
+                    dfs(pos + 1, used, cur, sum + cost[pos][i], cost, floor, best);
+                    cur.pop();
+                    used[i] = false;
+                }
+            }
+            let mut found = ((0..k).map(|i| cost[i][i]).sum::<u64>() + 1, best.clone());
+            dfs(0, &mut vec![false; k], &mut Vec::new(), 0, &cost, &floor, &mut found);
+            best = found.1;
+        }
+        let ordered: Vec<(String, T)> = best.iter().map(|&j| tier[j].clone()).collect();
+        for (pos, (g, _)) in ordered.iter().enumerate() {
+            placed.push((g.clone(), slot[first + pos]));
+        }
+        first += k;
+        out.push(ordered);
+    }
+    out
+}
+
+/// Groups → KO with a random or results draw: once every group match is done, put the qualifiers
+/// into the knockout ("Q:rank:i" sides)
+fn draw_knockout(t: &mut Tournament) {
+    let open = |s: &Side| s.player.is_none() && !s.bye && s.from.as_deref().map_or(false, |f| f.starts_with("Q:"));
+    if !t.matches.iter().any(|m| m.sides.iter().any(open)) || t.matches.iter().any(|m| m.stage == "group" && m.state != "done") {
+        return;
+    }
+    let tables: Vec<(String, Vec<Row>)> = t.groups.iter().map(|g| (g.name.clone(), group_table(t, g))).collect();
+    let mut rng = StdRng::seed_from_u64(t.draw_seed ^ 0x9e37_79b9_7f4a_7c15);
+    let mut tiers = Vec::new();
+    for rank in 1..=t.advance.max(1) as usize {
+        let mut tier: Vec<(String, Row)> = tables.iter().filter_map(|(g, rows)| rows.get(rank - 1).map(|r| (g.clone(), r.clone()))).collect();
+        if t.draw == "random" {
+            tier.shuffle(&mut rng);
+        } else {
+            // Best group result first: share of wins, legs +/- per match, then the average
+            let per = |r: &Row, v: i64| if r.played > 0 { v as f64 / r.played as f64 } else { 0.0 };
+            tier.sort_by(|(_, a), (_, b)| {
+                per(b, b.won).total_cmp(&per(a, a.won)).then(per(b, b.legs_for - b.legs_against).total_cmp(&per(a, a.legs_for - a.legs_against))).then(b.average.total_cmp(&a.average))
+            });
+        }
+        tiers.push(tier);
+    }
+    let tiers = keep_groups_apart(tiers);
+    for m in t.matches.iter_mut() {
+        for s in m.sides.iter_mut().filter(|s| open(s)) {
+            let f = s.from.clone().unwrap_or_default();
+            let parts: Vec<usize> = f.split(':').skip(1).filter_map(|x| x.parse().ok()).collect();
+            if let [rank, i] = parts[..] {
+                match tiers.get(rank.wrapping_sub(1)).and_then(|tier| tier.get(i)) {
+                    Some((_, row)) => s.player = Some(row.player.clone()),
+                    None => s.bye = true,
+                }
+            }
+        }
+    }
+}
+
 /// Fill decided sides, settle byes and walkovers, open new Swiss rounds, mark the end
 pub fn resolve(t: &mut Tournament) {
+    draw_knockout(t);
     loop {
         let mut changed = false;
         for i in 0..t.matches.len() {
@@ -799,7 +963,7 @@ pub fn dependents(t: &Tournament, id: &str) -> Vec<String> {
                 continue;
             }
             let fed = x.sides.iter().any(|s| s.from.as_deref() == Some(&format!("W:{}", cur)) || s.from.as_deref() == Some(&format!("L:{}", cur)))
-                || (m.stage == "group" && x.sides.iter().any(|s| s.from.as_deref().map_or(false, |f| f.starts_with("G:"))))
+                || (m.stage == "group" && x.sides.iter().any(|s| s.from.as_deref().map_or(false, |f| f.starts_with("G:") || f.starts_with("Q:"))))
                 || (m.stage == "swiss" && x.stage == "swiss" && x.round > m.round);
             if fed {
                 out.push(x.id.clone());

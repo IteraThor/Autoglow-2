@@ -588,10 +588,14 @@ impl Tournaments {
 
     /// Build the bracket from the lobby and start handing out matches. Returns the players, so
     /// the caller can give the new ones a club profile.
-    pub fn start_lobby(&self) -> Result<Vec<engine::Player>, String> {
+    /// `avgs`: club three-dart average per member id, for the draw by average.
+    pub fn start_lobby(&self, avgs: &HashMap<String, f64>) -> Result<Vec<engine::Player>, String> {
         self.with_host(|g| {
             let t = g.hosted.as_mut().unwrap();
-            let spec = t.lobby.clone().filter(|_| t.status == "lobby").ok_or("The tournament has already started")?;
+            let mut spec = t.lobby.clone().filter(|_| t.status == "lobby").ok_or("The tournament has already started")?;
+            for p in spec.players.iter_mut() {
+                p.avg = avgs.get(&p.member).copied().unwrap_or(0.0);
+            }
             let mut n = engine::create(&spec, &t.id, now())?;
             n.boards = std::mem::take(&mut t.boards);
             n.host_node = std::mem::take(&mut t.host_node);

@@ -46,6 +46,7 @@
     if (l === 'Final') return 'Finale';
     if (l === 'Semi-final') return 'Halbfinale';
     if (l === 'Quarter-final') return 'Viertelfinale';
+    if (l === '3rd place') return 'Spiel um Platz 3';
     let m = /^Round of (\d+)$/.exec(l);
     if (m) return { 16: 'Achtelfinale', 32: 'Sechzehntelfinale' }[m[1]] || `Runde der letzten ${m[1]}`;
     m = /^Winners (.+)$/.exec(l);
@@ -331,6 +332,20 @@
     "Same": "Gleich",
     "Final": "Finale",
     "Return round: every pairing plays twice, the other player throws first": "Rückrunde: Jede Paarung spielt zweimal, der andere Spieler wirft zuerst",
+    "Play for 3rd place: the semi-final losers play one more match": "Spiel um Platz 3: Die Verlierer der Halbfinals spielen noch ein Match",
+    "3rd place match": "Spiel um Platz 3",
+    "Draw": "Auslosung",
+    "As listed": "Wie in der Liste",
+    "Random draw": "Zufällig gelost",
+    "By average": "Nach Average",
+    "Groups: the first players on the list are spread over the groups. Knockout: by group letter.": "Gruppen: Die ersten Spieler der Liste werden auf die Gruppen verteilt. K.-o.: nach Gruppenbuchstabe.",
+    "Groups and knockout are drawn at random.": "Gruppen und K.-o.-Runde werden zufällig gelost.",
+    "Groups: the strongest club averages are spread over the groups, guests drawn in after them. Knockout: the best group results get the easiest opponents.": "Gruppen: Die stärksten Club-Averages werden auf die Gruppen verteilt, Gäste danach zugelost. K.-o.: Die besten Gruppenergebnisse bekommen die leichtesten Gegner.",
+    "Players from the same group meet as late as possible in the knockout.": "Spieler aus derselben Gruppe treffen in der K.-o.-Runde so spät wie möglich aufeinander.",
+    "A group winner": "Ein Gruppensieger",
+    "Groups are drawn at random when the tournament starts": "Die Gruppen werden beim Turnierstart zufällig gelost",
+    "Groups are drawn by club average when the tournament starts": "Die Gruppen werden beim Turnierstart nach Club-Average verteilt",
+    "{place} of a group": "{place} einer Gruppe",
     "Legs are per set; the rounds count sets.": "Legs zählen pro Set; die Runden zählen Sets.",
     "The match length can still be changed while the tournament runs.": "Die Matchlänge lässt sich auch während des Turniers noch ändern.",
     "Rules": "Regeln",

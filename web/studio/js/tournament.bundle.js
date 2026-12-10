@@ -82,6 +82,7 @@
     if (f.startsWith("W:")) return `Winner ${f.slice(2)}`;
     if (f.startsWith("L:")) return `Loser ${f.slice(2)}`;
     if (f.startsWith("G:")) return `${ordinal(+f.split(":")[2])} Group ${f.split(":")[1]}`;
+    if (f.startsWith("Q:")) return f.split(":")[1] === "1" ? "Group winner" : `${ordinal(+f.split(":")[1])} of a group`;
     return "\u2013";
   }
   function finder(roster2) {
