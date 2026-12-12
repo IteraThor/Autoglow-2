@@ -221,9 +221,30 @@ export function boardPointInBox(box, cam, x, y) {
   return { point, picture: [xs[1], ys[1], xs[2], ys[2]] };
 }
 
+// Where the picture is in the box (px from the box centre, [x0, y0, x1, y1]) as framed (turned, zoomed,
+// panned, straightened), without the dart zoom; null while there is no picture or its size is unknown.
+// A portrait or 4:3 picture is narrower than the box: the camera layouts (cameras.js) show only this part.
+export function pictureRect(box) {
+  const media = box?.querySelector(MEDIA_SELECTOR);
+  if (!media || !box._framing) return null;
+  const w = media.offsetWidth;
+  const h = media.offsetHeight;
+  const nw = media.videoWidth || media.naturalWidth;
+  const nh = media.videoHeight || media.naturalHeight;
+  if (!w || !h || !nw || !nh) return null;
+  const [cw, ch] = contentSize(w, h, nw / nh);
+  const corners = [[-cw / 2, -ch / 2], [cw / 2, -ch / 2], [cw / 2, ch / 2], [-cw / 2, ch / 2]].map(c => elementToBox(box, w, h, c));
+  if (corners.some(c => !c)) return null;
+  // Inner bounds of the outline (a slanted quad after the warp): surely covered by the picture
+  const xs = corners.map(c => c[0]).sort((a, b) => a - b);
+  const ys = corners.map(c => c[1]).sort((a, b) => a - b);
+  return [xs[1], ys[1], xs[2], ys[2]];
+}
+
 // Zoom the box towards board point (x, y) by `zoom` over `ms` milliseconds; null zooms back out.
-// The point moves to the middle as far as the picture allows: no edge of the picture comes into view
-// (where the picture is narrower than the box anyway, it stays centred on that axis).
+// The point moves to the middle of the part of the box on screen (box._view, set by the camera layouts
+// in cameras.js; else the whole box) as far as the picture allows: no edge of the picture comes into
+// view (where the picture is narrower than that part anyway, it stays centred on that axis).
 export function setDartFocus(box, cam, focus, ms = 700) {
   let dz = 1;
   let dx = 0;
@@ -232,13 +253,16 @@ export function setDartFocus(box, cam, focus, ms = 700) {
   if (at) {
     dz = focus.zoom;
     const [x0, y0, x1, y1] = at.picture;
-    const fit = (want, half, lo, hi) => {
-      const min = half - dz * hi;    // the picture's far edge still reaches the box edge
-      const max = -half - dz * lo;
-      return min <= max ? Math.max(min, Math.min(max, want)) : -dz * (lo + hi) / 2;
+    const bw = box.clientWidth / 2;
+    const bh = box.clientHeight / 2;
+    const [v0x, v0y, v1x, v1y] = box._view || [-bw, -bh, bw, bh];
+    const fit = (want, v0, v1, lo, hi) => {
+      const min = v1 - dz * hi;    // the picture's far edge still reaches the shown part's edge
+      const max = v0 - dz * lo;
+      return min <= max ? Math.max(min, Math.min(max, want)) : (v0 + v1) / 2 - dz * (lo + hi) / 2;
     };
-    dx = fit(-dz * at.point[0], box.clientWidth / 2, x0, x1);
-    dy = fit(-dz * at.point[1], box.clientHeight / 2, y0, y1);
+    dx = fit((v0x + v1x) / 2 - dz * at.point[0], v0x, v1x, x0, x1);
+    dy = fit((v0y + v1y) / 2 - dz * at.point[1], v0y, v1y, y0, y1);
   }
   box.style.setProperty('--dart-ms', `${Math.round(ms)}ms`);
   box.style.setProperty('--dart-zoom', String(dz));

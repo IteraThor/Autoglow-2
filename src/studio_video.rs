@@ -17,6 +17,18 @@ use tokio::sync::mpsc;
 const RENDER_NODE: &str = "/dev/dri/renderD128";
 const BITRATE: &str = "10M";
 const MAX_RATE: &str = "14M";
+/// One step of the WebRTC quality ladder: the picture's height (never scaled up) and its bitrate
+#[derive(Clone, Copy, Debug)]
+pub struct Step {
+    pub height: u32,
+    pub kbps: u32,
+}
+
+/// WebRTC viewers (TVs, phones, often on WiFi) get the step that fits their network and the size the
+/// camera has on their screen (studio_webrtc.rs); each step in use is its own encoder
+pub const LADDER: [Step; 4] = [Step { height: 1080, kbps: 5000 }, Step { height: 720, kbps: 2500 }, Step { height: 540, kbps: 1400 }, Step { height: 360, kbps: 700 }];
+/// Keyframes of the ladder: more often, so a viewer recovers from lost packets and changes step quickly
+const LADDER_GOP: u32 = 20;
 const GOP: u32 = 30;
 const VIEWER_QUEUE: usize = 90;
 const CLOSE_AFTER_SECONDS: u64 = 10;
@@ -30,7 +42,7 @@ pub fn unix_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-fn stamp_box(encode_ms: u32) -> Vec<u8> {
+pub(crate) fn stamp_box(encode_ms: u32) -> Vec<u8> {
     let mut b = Vec::with_capacity(STAMP_SIZE);
     b.extend((STAMP_SIZE as u32).to_be_bytes());
     b.extend(b"agts");
@@ -55,16 +67,32 @@ pub fn encoder_available() -> bool {
     })
 }
 
-fn ffmpeg_args() -> Vec<String> {
-    [
+fn ffmpeg_args(step: Option<usize>) -> Vec<String> {
+    let (filter, rate, max, gop, buffer) = match step.and_then(|i| LADDER.get(i)) {
+        // Smaller steps: scaled down by the graphics chip (a smaller camera is never scaled up), and a
+        // half-second buffer so keyframes do not burst over a weak WiFi
+        Some(st) => (
+            format!("scale_vaapi=w=-2:h=min(ih\\,{}):format=nv12", st.height),
+            format!("{}k", st.kbps),
+            format!("{}k", st.kbps * 5 / 4),
+            LADDER_GOP,
+            Some(format!("{}k", st.kbps / 2)),
+        ),
+        None => ("scale_vaapi=format=nv12".to_string(), BITRATE.to_string(), MAX_RATE.to_string(), GOP, None),
+    };
+    let mut args: Vec<String> = [
         "-hide_banner", "-loglevel", "error", "-nostdin", "-hwaccel", "vaapi", "-hwaccel_device", RENDER_NODE, "-hwaccel_output_format", "vaapi",
-        "-use_wallclock_as_timestamps", "1", "-fflags", "nobuffer", "-f", "mjpeg", "-i", "pipe:0", "-vf", "scale_vaapi=format=nv12", "-fps_mode",
-        "passthrough", "-c:v", "h264_vaapi", "-profile:v", "high", "-b:v", BITRATE, "-maxrate", MAX_RATE, "-bf", "0", "-g", &GOP.to_string(), "-f", "mp4",
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof+frag_every_frame", "pipe:1",
+        "-use_wallclock_as_timestamps", "1", "-fflags", "nobuffer", "-f", "mjpeg", "-i", "pipe:0", "-vf", &filter, "-fps_mode", "passthrough", "-c:v",
+        "h264_vaapi", "-profile:v", "high", "-b:v", &rate, "-maxrate", &max, "-bf", "0", "-g", &gop.to_string(),
     ]
     .iter()
     .map(|s| s.to_string())
-    .collect()
+    .collect();
+    if let Some(b) = buffer {
+        args.extend(["-bufsize".to_string(), b]);
+    }
+    args.extend(["-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof+frag_every_frame", "pipe:1"].iter().map(|s| s.to_string()));
+    args
 }
 
 /// 'avc1.PPCCLL' for Media Source from the avcC box of the init segment
@@ -76,7 +104,7 @@ fn codec_string(init: &[u8]) -> String {
 }
 
 /// An IDR picture among the length-prefixed NAL units of a fragment
-fn is_keyframe(mdat: &[u8]) -> bool {
+pub(crate) fn is_keyframe(mdat: &[u8]) -> bool {
     let mut pos = 0usize;
     while pos + 5 <= mdat.len() {
         let size = u32::from_be_bytes(mdat[pos..pos + 4].try_into().unwrap()) as usize;
@@ -109,6 +137,9 @@ pub struct H264Camera {
     hub: Arc<CameraHub>,
     args: (String, String, i64, Vec<(u32, i32)>),
     delay: f64,
+    step: Option<usize>,
+    /// The Studio drawn by this PC (studio_render.rs) instead of a camera
+    render: bool,
     st: Mutex<CamState>,
     next_id: AtomicUsize,
     close_gen: AtomicUsize,
@@ -151,7 +182,15 @@ impl H264Camera {
         (s.init.clone(), s.codec.clone(), s.error.clone())
     }
 
-    fn publish(&self, frag: Vec<u8>, key: bool) {
+    /// The picture is there: its init segment (empty for the finished video, studio_render.rs) and codec
+    pub(crate) fn set_ready(&self, init: Vec<u8>, codec: String) {
+        let mut s = self.st.lock().unwrap();
+        s.codec = codec;
+        s.init = Some(Arc::new(init));
+        s.ready.notify_waiters();
+    }
+
+    pub(crate) fn publish(&self, frag: Vec<u8>, key: bool) {
         let f = Arc::new(frag);
         let mut s = self.st.lock().unwrap();
         for v in s.viewers.iter_mut() {
@@ -169,14 +208,17 @@ impl H264Camera {
     async fn run(self: Arc<Self>) {
         let (cam_id, res, fps, controls) = self.args.clone();
         let mut src: Option<Arc<FrameSource>> = None;
-        let err = async {
+        let err = if self.render {
+            crate::studio_render::encode(&self, self.step.unwrap_or(0)).await
+        } else {
+            async {
             let s = self.hub.acquire(&cam_id, &res, fps, controls).map_err(|_| format!("Video encoder not started: Camera {} not found", cam_id))?;
             src = Some(Arc::clone(&s));
             if self.delay > 0.0 {
                 s.keep_history(self.delay);
             }
             let mut child = tokio::process::Command::new("ffmpeg")
-                .args(ffmpeg_args())
+                .args(ffmpeg_args(self.step))
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
@@ -225,8 +267,9 @@ impl H264Camera {
             let e = err_task.await.unwrap_or_default();
             let se = s.error();
             Err::<(), String>(if !se.is_empty() { se } else if !e.is_empty() { e } else { "The video encoder stopped".into() })
-        }
-        .await;
+            }
+            .await
+        };
         if let Err(e) = err {
             warn!("Studio H.264 camera {}: {}", self.key, e);
             self.st.lock().unwrap().error = e;
@@ -308,8 +351,20 @@ impl VideoHub {
         VideoHub { hub, cams: Mutex::new(HashMap::new()) }
     }
 
-    pub fn get(&self, cam_id: &str, res: &str, fps: i64, controls: Vec<(u32, i32)>, delay: f64) -> Arc<H264Camera> {
-        let key = format!("{}|{}|{}|{:.2}", cam_id, res, fps, delay);
+    /// `step`: a step of the WebRTC ladder (LADDER), None for the full stream of this PC's own outputs
+    pub fn get(&self, cam_id: &str, res: &str, fps: i64, controls: Vec<(u32, i32)>, delay: f64, step: Option<usize>) -> Arc<H264Camera> {
+        let key = format!("{}|{}|{}|{:.2}{}", cam_id, res, fps, delay, step.map(|i| format!("|{}p", LADDER.get(i).map_or(0, |s| s.height))).unwrap_or_default());
+        self.open(key, cam_id, res, fps, controls, delay, step, false)
+    }
+
+    /// The Studio drawn by this PC as video, at a step of the ladder (studio_render.rs)
+    pub fn render(&self, step: usize) -> Arc<H264Camera> {
+        let key = format!("render|{}p", LADDER.get(step).map_or(0, |s| s.height));
+        self.open(key, "render", "", 30, Vec::new(), 0.0, Some(step), true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn open(&self, key: String, cam_id: &str, res: &str, fps: i64, controls: Vec<(u32, i32)>, delay: f64, step: Option<usize>, render: bool) -> Arc<H264Camera> {
         let mut m = self.cams.lock().unwrap();
         Arc::clone(m.entry(key.clone()).or_insert_with(|| {
             Arc::new(H264Camera {
@@ -317,6 +372,8 @@ impl VideoHub {
                 hub: Arc::clone(&self.hub),
                 args: (cam_id.into(), res.into(), fps, controls),
                 delay,
+                step,
+                render,
                 st: Mutex::new(CamState { init: None, codec: String::new(), error: String::new(), viewers: Vec::new(), task: None, ready: Arc::new(tokio::sync::Notify::new()) }),
                 next_id: AtomicUsize::new(0),
                 close_gen: AtomicUsize::new(0),

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoGlow Studio</title>
+  <!-- The Studio as one finished video: this PC draws it (src/studio_render.rs) and sends H.264 over
+       WebRTC, for TVs too weak to draw /studio/live. Falls back to /studio/live where WebRTC fails.
+       ?debug=1 shows what arrives. Script: js/tv-video.js, bundled by build-tv.sh. -->
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; cursor: none; }
+    video { position: fixed; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+    #info { position: fixed; left: 12px; bottom: 12px; padding: 6px 10px; border-radius: 6px; font: 15px/1.35 sans-serif;
+            color: #fff; background: rgba(0, 0, 0, 0.65); white-space: pre; z-index: 2; }
+    #info:empty { display: none; }
+  </style>
+</head>
+<body>
+  <div id="info"></div>
+  <script src="/studio/js/tv-video.bundle.js?v=3"></script>
+</body>
+</html>

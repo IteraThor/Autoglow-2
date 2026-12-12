@@ -145,19 +145,8 @@ body[data-chroma="green"] .stage { background: #00b140; }
 .cam.sharp-on > video,
 .cam.sharp-on > canvas.cam-live { opacity: 0; }
 
-/* split: each camera shows its centre half */
-.cams[data-layout="split"] #camBoard { transform: translateX(-480px); clip-path: inset(0 480px 0 480px round 0px); }
-.cams[data-layout="split"] #camPlayer { transform: translateX(480px); clip-path: inset(0 480px 0 480px round 0px); }
-
-/* board / player: one camera full screen, the other as picture-in-picture top right */
-.cams[data-layout="board"] #camBoard,
-.cams[data-layout="player"] #camPlayer { z-index: 1; }
-.cams[data-layout="board"] #camPlayer,
-.cams[data-layout="player"] #camBoard {
-  z-index: 2;
-  transform: translate(1336px, 56px) scale(0.28);
-  clip-path: inset(0 0 0 0 round 40px);
-}
+/* split / board / player: where each camera goes is worked out from the shape of its picture
+   (js/cameras.js arrange: transform + clip-path per camera, a picture-in-picture above the full camera) */
 
 /* Fewer than two cameras (data-cams, js/cameras.js): an unused camera is not drawn at all, so one camera
    fills the screen without a corner picture, and with none the overlays sit on the background */
@@ -194,7 +183,7 @@ body[data-chroma="green"] .stage { background: #00b140; }
   transition: opacity 0.4s;
 }
 
-.cams:not([data-layout="split"]) .cam-divider { opacity: 0; }
+.cams:not([data-columns="2"]) .cam-divider { opacity: 0; }
 
 .cam-empty {
   position: absolute;
@@ -256,7 +245,9 @@ body[data-chroma="green"] .stage { background: #00b140; }
 /* --- Scoreboard dock ---------------------------------------------------------------------------- */
 .dock {
   position: absolute;
-  left: 952px;
+  left: 56px;
+  /* In the split layout at the seam between the cameras (--seam, js/cameras.js) */
+  transform: translateX(calc(var(--seam, 960px) - 64px));
   bottom: 56px;
   display: flex;
   flex-direction: column;
@@ -267,7 +258,7 @@ body[data-chroma="green"] .stage { background: #00b140; }
 
 /* With one camera full screen the scoreboard moves to the left edge */
 .stage[data-layout="board"] .dock,
-.stage[data-layout="player"] .dock { transform: translateX(-896px); }
+.stage[data-layout="player"] .dock { transform: translateX(0); }
 
 .board {
   width: 600px;
@@ -1221,3 +1212,12 @@ body.edit-hover { cursor: pointer; }
 .lite .mc-pic img { filter: none; }
 .lite .visit .nine,
 .lite .bo-row.active .bo-badge { animation: none; }
+
+/* Drawn by this PC as video (?render=1, src/studio_render.rs): no pointer; a near-invisible dot changes
+   every frame, so the hidden desktop sends 30 frames a second even while the picture stands still */
+body[data-render] { cursor: none; }
+.render-tick {
+  position: fixed; right: 0; bottom: 0; width: 2px; height: 2px; background: #000; opacity: 0.01;
+  pointer-events: none; z-index: 2147483647; animation: render-tick 1s steps(30) infinite;
+}
+@keyframes render-tick { to { opacity: 0.03; } }

@@ -7,6 +7,7 @@
 
 import { ctx } from './ctx.js';
 import { outputDelay } from './darts.js';
+import { readCamera } from './outputstats.js';
 
 const WINDOW_MS = 2000;
 const CLOCK_EVERY_MS = 15000;
@@ -66,6 +67,37 @@ function verdict(m) {
   return 'Some delay between AutoGlow and this screen';
 }
 
+// --- WebRTC cameras (TVs, phones): what arrives here, and AutoGlow's side (step, network estimate) ----
+let sessions = [];
+async function pollSessions() {
+  try {
+    const res = await fetch('/api/studio/outputs', { cache: 'no-store' });
+    sessions = (await res.json()).webrtc || [];
+  } catch { /* AutoGlow restarting */ }
+}
+
+const mbit = kbps => (kbps == null ? '–' : `${(kbps / 1000).toFixed(1)} Mbit/s`);
+
+function rtcVerdict(st, srv) {
+  if (!st || !st.size) return 'Connecting…';
+  if (st.loss > 3) return `Network loses ${st.loss}% of the packets: try a cable or 5 GHz WiFi`;
+  if (srv && srv.estimate_kbps != null && srv.want_lines > parseInt(srv.step, 10) && srv.estimate_kbps < 6000) {
+    return `The network (${mbit(srv.estimate_kbps)}) limits this camera to ${srv.step}: a cable or 5 GHz WiFi gives the full picture`;
+  }
+  if (st.fps != null && st.fps < 20) return 'Fewer frames than the camera sends: the network or this screen is too slow';
+  return srv && srv.want_lines <= parseInt(srv.step, 10) ? `Sharp enough for its size on this screen (${srv.step})` : 'Smooth';
+}
+
+function rtcRow(name, st, srv, colors) {
+  const lossColor = st?.loss == null ? colors[''] : st.loss <= 0.5 ? colors.ok : st.loss <= 3 ? colors.warn : colors.bad;
+  const fpsColor = st?.fps == null ? colors[''] : st.fps >= 25 ? colors.ok : st.fps >= 18 ? colors.warn : colors.bad;
+  return `<div style="margin-top:6px"><b>${name}</b> · WebRTC ${st?.size || '–'} · <span style="color:${fpsColor}">${st?.fps ?? '–'} fps</span> · ${mbit(st?.kbps)}</div>`
+    + (srv ? `<div style="font-size:18px">Step ${srv.step} · needs ${srv.want_lines} lines · network ${srv.estimate_kbps == null ? 'not measured' : mbit(srv.estimate_kbps)}</div>` : '')
+    + `<div><span style="color:${lossColor}">Loss ${st?.loss ?? '–'}%</span> · Buffer ${ms(st?.buffer_ms)} · Freezes ${st?.freezes ?? '–'}`
+    + (srv ? ` · RTT ${srv.rtt_ms} ms · Resent ${srv.nacks} · Step changes ${srv.step_changes}` : '') + '</div>'
+    + `<div style="opacity:.85">${rtcVerdict(st, srv)}</div>`;
+}
+
 export function startLagMeter() {
   const box = document.createElement('div');
   box.className = 'lag-meter';
@@ -78,14 +110,21 @@ export function startLagMeter() {
 
   syncClock();
   setInterval(syncClock, CLOCK_EVERY_MS);
-  setInterval(() => {
+  pollSessions();
+  setInterval(pollSessions, 2000);
+  setInterval(async () => {
     const rows = [];
-    document.querySelectorAll('.cam').forEach(cam => {
+    for (const cam of document.querySelectorAll('.cam')) {
       const canvas = cam.querySelector('canvas.cam-live');
       const name = NAMES[cam.id] || cam.id;
+      if (cam.querySelector('video.cam-rtc')) {
+        const st = await readCamera(cam);
+        rows.push(rtcRow(name, st, sessions.find(x => String(x.id) === String(st?.session)), colors));
+        continue;
+      }
       if (!canvas?.lag) {
         if (cam.querySelector('img, video')) rows.push(`<div><b>${name}</b>: not an AutoGlow camera stream, not measured</div>`);
-        return;
+        continue;
       }
       const m = measure(canvas, prev.get(canvas));
       prev.set(canvas, m);
@@ -96,7 +135,7 @@ export function startLagMeter() {
         + `${m.encode == null ? '' : ` · ${cell('Encode', m.encode, 60, 150)}`}`
         + `${m.queued == null ? '' : ` · <span style="color:${colors[m.queued >= 3 ? 'bad' : m.queued ? 'warn' : 'ok']}">Waiting ${m.queued}</span>`}</div>`
         + `<div style="opacity:.85">${verdict(m)}</div>`);
-    });
+    }
     const zoom = outputDelay();
     box.innerHTML = `<div><b>Lag readout</b> · camera fps ${ctx.settings?.relay_fps ?? '?'} · dart zoom delay ${zoom ? `${zoom} s` : 'off'}`
       + ` · clock ±${rtt == null ? '?' : Math.round(rtt / 2)} ms</div>`

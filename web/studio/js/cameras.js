@@ -1,12 +1,15 @@
 // AutoGlow Studio output - the two camera views, their layouts and the blurred idle background.
 // Layouts (split / board / player) move the views with transform + clip-path only, which TVs animate smoothly.
+// They follow the shape of each picture as framed: a portrait (turned) or 4:3 camera gets a column as wide
+// as its picture and the other camera fills the rest, so no blurred fill shows beside it.
 
 import { ctx, el } from './ctx.js';
-import { applyFraming } from './framing.js';
+import { applyFraming, pictureRect } from './framing.js';
 import { drawSoft, isReady, setMedia } from './fill.js';
-import { outputDelay, resetDartZoom } from './darts.js';
+import { dartZoom, outputDelay, resetDartZoom } from './darts.js';
 import { createLiveCamera, h264Supported, MEDIA_SELECTOR } from './livecam.js';
 import { LITE } from './lite.js';
+import { createWebrtcCamera, webrtcSupported } from './webrtc.js';
 
 const BLUR_MS = LITE ? 1000 : 150;
 const LAYOUTS = ['split', 'board', 'player'];
@@ -22,6 +25,16 @@ export function initCameras(cams, canvas) {
   camsBox = cams;
   boxes = { board: cams.querySelector('#camBoard'), player: cams.querySelector('#camPlayer') };
   blurCanvas = canvas;
+  // A picture's size is known (or changed) once its first frame arrived; framing.js works out the
+  // straighten on the same events, so the layout follows a frame later
+  let queued = 0;
+  const again = () => { if (!queued) queued = requestAnimationFrame(() => { queued = 0; arrange(); }); };
+  for (const box of Object.values(boxes)) {
+    for (const type of ['load', 'loadedmetadata', 'resize']) box.addEventListener(type, again, true);
+  }
+  // The window size changes how many picture lines a camera needs
+  let resized = 0;
+  window.addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(updateNeeds, 400); });
 }
 
 // A slot is in use when it has a source; "No camera" (or none chosen yet) leaves it out of every layout
@@ -53,8 +66,107 @@ export function setLayout(layout) {
   const use = camerasInUse();
   if (camsBox.dataset.layout !== name) camsBox.dataset.layout = name;
   if (camsBox.dataset.cams !== use) camsBox.dataset.cams = use;
+  arrange();
   applyPace();
   return name;
+}
+
+// --- Where each camera goes ---------------------------------------------------------------------------
+// Each camera box is a full 1920x1080 frame with its picture framed in it; a layout shows a part of it
+// (clip-path) at a place and size on screen (transform). The part shown always lies inside the picture.
+const W = 1920;
+const H = 1080;
+const FULL_TOL = 24;          // px: a picture this close to the full width counts as filling it
+const MIN_COL = 360;          // px: the narrowest camera column
+const MAX_FILL = 1.5;         // the most a camera is zoomed in to fill its column
+const PIP_LANDSCAPE = 302.4;  // px: height of the corner picture (0.28 of the screen)
+const PIP_PORTRAIT = 400;     // a portrait corner picture is taller, so it is not tiny
+const PIP_RIGHT = 46.4;
+const PIP_TOP = 56;
+const PIP_RADIUS = 11.2;
+const FULL = { x0: 0, y0: 0, x1: W, y1: H };
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const px = v => `${(Math.round(v * 100) / 100 || 0)}px`;
+
+// The part of the box the camera's picture covers as framed, in box px; the whole box while unknown
+function natural(slot) {
+  const r = pictureRect(boxes[slot]);
+  if (!r) return FULL;
+  const n = { x0: clamp(r[0] + W / 2, 0, W), y0: clamp(r[1] + H / 2, 0, H), x1: clamp(r[2] + W / 2, 0, W), y1: clamp(r[3] + H / 2, 0, H) };
+  return n.x1 - n.x0 < 64 || n.y1 - n.y0 < 64 ? FULL : n;
+}
+
+// How wide the picture is on screen at full height
+const fullWidth = n => (n.x1 - n.x0) * H / (n.y1 - n.y0);
+
+// Show the middle of picture part `n` of `box` covering screen rect [x, y, w, h]
+function place(box, n, [sx, sy, sw, sh], radius = 0, z = 1) {
+  const k = Math.max(sw / (n.x1 - n.x0), sh / (n.y1 - n.y0));
+  const vw = sw / k;
+  const vh = sh / k;
+  const lx = clamp((n.x0 + n.x1 - vw) / 2, n.x0, n.x1 - vw);
+  const ty = clamp((n.y0 + n.y1 - vh) / 2, n.y0, n.y1 - vh);
+  const transform = `translate(${px(sx - lx * k)}, ${px(sy - ty * k)}) scale(${Math.round(k * 10000) / 10000})`;
+  const clip = `inset(${px(ty)} ${px(W - lx - vw)} ${px(H - ty - vh)} ${px(lx)} round ${px(radius / k)})`;
+  if (box.style.transform !== transform) box.style.transform = transform;
+  if (box.style.clipPath !== clip) box.style.clipPath = clip;
+  box.style.zIndex = String(z);
+  box._k = k;
+  // The shown part around the box centre: the dart zoom (framing.js) centres darts in it
+  box._view = [lx - W / 2, ty - H / 2, lx + vw - W / 2, ty + vh - H / 2];
+}
+
+// One camera full screen, the other as picture-in-picture top right (portrait: a tall card)
+function withCorner(full, nFull, corner, nCorner) {
+  place(full, nFull, [0, 0, W, H]);
+  const portrait = fullWidth(nCorner) < W - FULL_TOL;
+  const ph = portrait ? PIP_PORTRAIT : PIP_LANDSCAPE;
+  const pw = Math.min(W * PIP_LANDSCAPE / H, fullWidth(nCorner) * ph / H);
+  place(corner, nCorner, [W - PIP_RIGHT - pw, PIP_TOP, pw, ph], PIP_RADIUS, 2);
+}
+
+function arrange() {
+  if (!camsBox) return;
+  const layout = camsBox.dataset.layout;
+  const nb = natural('board');
+  const np = natural('player');
+  let seam = 0; // x of the line between two side-by-side cameras
+  if (camsBox.dataset.cams !== 'both') {
+    // One camera: its whole picture (a lone portrait camera keeps the blurred fill beside it)
+    place(boxes.board, FULL, [0, 0, W, H]);
+    place(boxes.player, FULL, [0, 0, W, H]);
+  } else {
+    const ab = fullWidth(nb);
+    const ap = fullWidth(np);
+    if (layout === 'split') {
+      // Side by side, each as wide as its picture's share: two 16:9 cameras get their centre halves
+      seam = clamp(W * ab / (ab + ap), MIN_COL, W - MIN_COL);
+    } else {
+      // The camera in focus keeps its picture's width, the other one fills the rest
+      const focusBoard = layout !== 'player';
+      const af = focusBoard ? ab : ap;
+      const ao = focusBoard ? ap : ab;
+      let other = W - af;
+      if (af >= W - FULL_TOL || other < MIN_COL) {
+        if (focusBoard) withCorner(boxes.board, nb, boxes.player, np);
+        else withCorner(boxes.player, np, boxes.board, nb);
+      } else {
+        other = Math.min(other, Math.max(MIN_COL, ao * MAX_FILL));
+        seam = focusBoard ? W - other : other;
+      }
+    }
+    if (seam) {
+      // Board camera left, player camera right in every layout, so switching only moves the seam
+      place(boxes.board, nb, [0, 0, seam, H]);
+      place(boxes.player, np, [seam, 0, W - seam, H]);
+    }
+  }
+  camsBox.dataset.columns = seam ? '2' : '1';
+  updateNeeds();
+  const divider = camsBox.querySelector('.cam-divider');
+  if (divider && seam) divider.style.left = px(seam - 2);
+  // The scoreboard sits at the seam in the split layout (live.css .dock), never off the screen
+  camsBox.parentElement?.style.setProperty('--seam', px(clamp(seam || W / 2, 64, W - 648)));
 }
 
 // Light mode: what each camera is needed for right now. Behind the idle screen or a card: a picture a
@@ -80,6 +192,33 @@ function applyPace() {
 export function setOnAir(on) {
   onAir = on;
   applyPace();
+  updateNeeds();
+}
+
+// --- How sharp each camera must be on this screen (WebRTC quality steps, studio_webrtc.rs) -------------
+// The picture lines of the camera's own picture that this screen shows: its framed size in the box ×
+// the layout's scale × the stage's scale on the window × the screen's pixel density. Off air (idle
+// screen, cards) a camera only feeds the blurred background or a dimmed picture: the smallest step.
+function needLines(slot) {
+  if (!onAir) return 1;
+  const box = boxes[slot];
+  const stage = camsBox.parentElement;
+  const stageScale = stage ? stage.getBoundingClientRect().width / W : 1;
+  const r = pictureRect(box);
+  const f = box._framing;
+  const sideways = f && (f.rot === 90 || f.rot === 270);
+  // The source's height runs across the screen when the camera is turned
+  const span = r ? (sideways ? r[2] - r[0] : r[3] - r[1]) : H;
+  const dart = slot === 'board' ? (dartZoom()?.zoom || 1) : 1;
+  return Math.round(span * (box._k || 1) * stageScale * (window.devicePixelRatio || 1) * dart);
+}
+
+function updateNeeds() {
+  if (!camsBox) return;
+  for (const slot of ['board', 'player']) {
+    const video = boxes[slot].querySelector('video.cam-rtc');
+    if (video && video.setNeed) video.setNeed(needLines(slot));
+  }
 }
 
 function emptyCam(box, title, note, action) {
@@ -117,7 +256,7 @@ function stopStreams() {
   // Close the MJPEG connections so AutoGlow can release cameras that are no longer shown
   Object.values(boxes).forEach(box => {
     box.querySelectorAll('img').forEach(img => { img.onerror = null; img.src = ''; });
-    box.querySelectorAll('canvas.cam-live').forEach(c => c.closeStream());
+    box.querySelectorAll('canvas.cam-live, video.cam-rtc').forEach(c => c.closeStream());
   });
 }
 
@@ -131,6 +270,25 @@ function serverCamera(box, cam, title, key) {
   const delay = outputDelay();
   const query = `cam=${encodeURIComponent(cam.device_id)}&res=${encodeURIComponent(ctx.settings?.camera_resolution || '720p')}${delay ? `&delay=${delay}` : ''}${ctx.demo ? '&preview=1' : ''}&t=${Date.now()}`;
   const retry = () => { if (cameraKey === key) serverCamera(box, cam, title, key); };
+  // Without WebCodecs (a TV or phone on http://<LAN address>) the same H.264 comes over WebRTC
+  if (ctx.settings?.h264_cameras && !h264Supported() && webrtcSupported() && !mjpegOnly.has(cam.device_id)) {
+    const video = createWebrtcCamera(`/api/studio/webrtc?${query}`, {
+      need: needLines(box === boxes.board ? 'board' : 'player'),
+      onError: (reason, status) => {
+        // WebRTC or its H.264 does not work here (no encoder, blocked network, old browser): MJPEG
+        if (status === 0 || status === 415 || status === 500 || reason.startsWith('No H.264')) {
+          reportCameraProblem(title, `${reason} - MJPEG instead`, status);
+          mjpegOnly.add(cam.device_id);
+          retry();
+        } else {
+          showCameraError(box, title, reason, retry, status);
+        }
+      },
+      onEnded: () => { reportCameraProblem(title, 'WebRTC connection lost', 'ended'); setTimeout(retry, 1000); }
+    });
+    setMedia(box, video);
+    return;
+  }
   if (ctx.settings?.h264_cameras && h264Supported() && !mjpegOnly.has(cam.device_id)) {
     const video = createLiveCamera(`/api/studio/video?${query}`, {
       format: 'h264',
@@ -244,6 +402,7 @@ export function applyCameras(chroma) {
   const cams = ctx.settings?.cameras || {};
   applyFraming(boxes.board, cams.board || {});
   applyFraming(boxes.player, cams.player || {});
+  arrange();
   const player = playerShown(cams);
   const key = JSON.stringify([streamKey(cams.board), player && streamKey(cams.player), ctx.settings?.camera_resolution, chroma, outputDelay()]);
   if (key === cameraKey) return;

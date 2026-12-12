@@ -47,7 +47,6 @@ jobs:
         arch: [x86_64, aarch64]
     env:
       TARGET: ${{ matrix.arch }}-unknown-linux-musl
-      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
       CARGO_PROFILE_RELEASE_STRIP: "true"
     steps:
       - uses: actions/checkout@v4
@@ -57,10 +56,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.arch }}
-      - if: matrix.arch == 'aarch64'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu
+      # The WebRTC crypto (aws-lc, C) needs a musl C compiler for both targets: Zig brings one
+      # (with musl headers) and cargo-zigbuild uses it as compiler and linker
+      - run: |
+          pip3 install --user --break-system-packages ziglang cargo-zigbuild
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # musl: one static program that runs on any Linux, whatever its glibc
-      - run: cargo build --release --locked --target "$TARGET"
+      - run: cargo zigbuild --release --locked --target "$TARGET"
       - run: |
           mkdir pkg
           cp "target/$TARGET/release/autoglow" pkg/
@@ -79,6 +81,8 @@ jobs:
       CARGO_PROFILE_RELEASE_STRIP: "true"
       # Static C runtime: autoglow.exe runs without the Visual C++ Redistributable
       RUSTFLAGS: -C target-feature=+crt-static
+      # The WebRTC crypto (aws-lc) assembles with NASM; the runner has none, aws-lc brings it prebuilt
+      AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

@@ -3,7 +3,8 @@
 //   -> intro (versus) -> stinger -> live (cameras + scoreboard)
 //   -> leg summary -> ... -> match end (winner + stats) -> idle
 // Scenes can also be cued from AutoGlow › Studio. URL options: ?demo=1 scripted match, ?chroma=green,
-// ?debug=1 camera lag readout (lagmeter.js), ?lite=1 / ?lite=0 light mode for weak TVs (lite.js).
+// ?debug=1 camera lag readout (lagmeter.js), ?lite=1 / ?lite=0 light mode for weak TVs (lite.js),
+// ?render=1 drawn by this PC as one video (/studio/tv).
 
 import './tv-compat.js';
 import { ctx, displayName, t, tn, el, sleep } from './ctx.js';
@@ -18,6 +19,7 @@ import {
 import { DemoFeed, sampleState, sampleBullOff } from './demo.js';
 import { renderBullOff, resetBullOff, tieView } from './bulloff.js';
 import { startLagMeter } from './lagmeter.js';
+import { startOutputStats } from './outputstats.js';
 import { startLite } from './lite.js';
 
 const params = new URLSearchParams(location.search);
@@ -52,10 +54,19 @@ document.addEventListener('dblclick', () => {
 if (window.self !== window.top) $('hint').hidden = true;
 setTimeout(() => $('hint').classList.add('gone'), 4000);
 if (CHROMA) document.body.dataset.chroma = 'green';
+// ?render=1: this PC draws the page as video for TVs (src/studio_render.rs, /studio/tv): no hint, and a
+// dot that changes every frame, so the video keeps 30 frames a second also while the picture stands still
+if (params.get('render') === '1') {
+  $('hint').hidden = true;
+  document.body.dataset.render = '1';
+  document.body.appendChild(el('div', 'render-tick'));
+}
 
 startLite('Studio');
 initCameras($('cams'), $('blur'));
 if (params.get('debug') === '1') startLagMeter();
+// What this screen gets from each camera goes to AutoGlow (not from the Studio page's own preview)
+if (!EDIT) startOutputStats();
 const miniBoard = new MiniBoard($('miniBoard'));
 const demoFeed = ctx.demo ? new DemoFeed() : null;
 

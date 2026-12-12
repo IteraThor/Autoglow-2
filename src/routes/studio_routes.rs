@@ -44,6 +44,9 @@ pub async fn get_studio(State(s): State<S>, req: Req) -> ApiResult {
     let ip = lan_ip();
     let port = req.header("host").and_then(|h| h.rsplit_once(':')).and_then(|(_, p)| p.parse::<u16>().ok()).unwrap_or(80);
     out.insert("output_url".into(), json!(if ip.is_empty() { String::new() } else { format!("http://{}:{}/studio/live", ip, port) }));
+    // The same as one finished video drawn by this PC, for weak TVs (empty when this PC cannot)
+    let render = tokio::task::spawn_blocking(crate::studio_render::available).await.unwrap_or(false);
+    out.insert("video_url".into(), json!(if ip.is_empty() || !render { String::new() } else { format!("http://{}:{}/studio/tv", ip, port) }));
     let h264 = tokio::task::spawn_blocking(crate::studio_video::encoder_available).await.unwrap_or(false);
     out.insert("h264_cameras".into(), json!(h264));
     out.extend(studio::text_info());
@@ -587,7 +590,7 @@ pub async fn camera_video(State(s): State<S>, req: Req) -> ApiResult {
     if gated && !crate::player_camera::is_on() {
         return Err(AppError::unavailable(PLAYER_CAMERA_OFF));
     }
-    let c = s.video.get(&cam_id, &res, settings["relay_fps"].as_i64().unwrap_or(15), s.studio.saved_controls(&cam_id), delay);
+    let c = s.video.get(&cam_id, &res, settings["relay_fps"].as_i64().unwrap_or(15), s.studio.saved_controls(&cam_id), delay, None);
     let viewer = c.add_viewer();
     if !c.wait_ready(FIRST_FRAME_TIMEOUT + delay + 5.0).await {
         let (_, _, e) = c.init_codec();
@@ -627,6 +630,134 @@ pub async fn camera_video(State(s): State<S>, req: Req) -> ApiResult {
     r.headers_mut().insert("access-control-expose-headers", HeaderValue::from_static("X-Codec"));
     r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache, no-store, must-revalidate"));
     Ok(r)
+}
+
+/// A camera over WebRTC (src/studio_webrtc.rs) for outputs without WebCodecs (TVs and phones on
+/// http://<LAN address>): the body is the browser's SDP offer, the answer comes back as text with the
+/// session in X-Session. ?h=<lines>: how many picture lines the camera needs on that screen.
+pub async fn camera_webrtc(State(s): State<S>, req: Req) -> ApiResult {
+    use crate::studio_webrtc as rtc;
+    if !tokio::task::spawn_blocking(crate::studio_video::encoder_available).await.unwrap_or(false) {
+        return Err(AppError::unavailable("No H.264 encoder (ffmpeg with VAAPI) on this computer"));
+    }
+    let offer = String::from_utf8_lossy(&req.body).into_owned();
+    if !offer.starts_with("v=0") {
+        return Err(AppError::validation("The body must be an SDP offer"));
+    }
+    let settings = s.studio.load_settings();
+    // ?render=1: the whole Studio as one video, drawn by this PC (studio_render.rs, /studio/tv)
+    let render = req.q("render") == Some("1");
+    if render && !tokio::task::spawn_blocking(crate::studio_render::available).await.unwrap_or(false) {
+        return Err(AppError::unavailable("This PC cannot draw the Studio as video (needs weston, Chromium and GStreamer with VA)"));
+    }
+    let cam_id = if render { "render".to_string() } else { req.q_or("cam", "").to_string() };
+    let res = req.q("res").filter(|r| !r.is_empty()).map(str::to_string).unwrap_or_else(|| py_str(&settings["camera_resolution"]));
+    let delay = if render { 0.0 } else { parse_delay(&req) };
+    let want = req.q("h").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1080);
+    let gated = !render && crate::player_camera::gated(&cam_id, req.q("preview") == Some("1"));
+    if gated && !crate::player_camera::is_on() {
+        return Err(AppError::unavailable(PLAYER_CAMERA_OFF));
+    }
+    let source = rtc::Source {
+        video: Arc::clone(&s.video),
+        controls: s.studio.saved_controls(&cam_id),
+        cam_id,
+        res,
+        fps: settings["relay_fps"].as_i64().unwrap_or(15),
+        delay,
+        render,
+    };
+    let step = rtc::first_step(want);
+    let c = source.open(step);
+    let viewer = c.add_viewer();
+    // The hidden desktop needs a few seconds to start Chromium and draw the page
+    let wait = if render { 30.0 } else { FIRST_FRAME_TIMEOUT + delay + 5.0 };
+    if !c.wait_ready(wait).await {
+        let (_, _, e) = c.init_codec();
+        s.video.release(&c, &viewer);
+        return Ok(json_status(503, json!({"status": "error", "message": if e.is_empty() { "The camera sends no picture".to_string() } else { e }})));
+    }
+    let first = rtc::Sub::new(c, viewer, step);
+    match rtc::answer(source, first, want, &offer, gated, req.client_ip()).await {
+        Ok((sdp, id)) => {
+            let mut r = Response::new(Body::from(sdp));
+            r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/sdp"));
+            r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            r.headers_mut().insert("x-session", HeaderValue::from_str(&id.to_string()).unwrap_or(HeaderValue::from_static("0")));
+            r.headers_mut().insert("access-control-expose-headers", HeaderValue::from_static("X-Session"));
+            Ok(r)
+        }
+        Err(e) => Ok(json_status(500, json!({"status": "error", "message": e}))),
+    }
+}
+
+/// The camera of a WebRTC session is now shown this many picture lines high (?session=<id>&h=<lines>)
+pub async fn camera_webrtc_view(req: Req) -> ApiResult {
+    let id = req.q("session").and_then(|v| v.parse::<u64>().ok()).ok_or_else(|| AppError::validation("session missing"))?;
+    let lines = req.q("h").and_then(|v| v.parse::<u32>().ok()).ok_or_else(|| AppError::validation("h missing"))?;
+    if !crate::studio_webrtc::set_want(id, lines) {
+        return Err(AppError::not_found("No such WebRTC session"));
+    }
+    ok(json!({"status": "ok"}))
+}
+
+// --- What the outputs get: their own measurements (POST /api/studio/output-stats, every few seconds)
+// and the WebRTC sessions as AutoGlow sees them; GET /api/studio/outputs ---------------------------------
+const OUTPUT_STATS_KEEP: f64 = 60.0;
+const OUTPUT_STATS_LOG_EVERY: f64 = 60.0;
+/// (page id, last report, last logged, report)
+static OUTPUT_STATS: std::sync::Mutex<Vec<(String, f64, f64, Value)>> = std::sync::Mutex::new(Vec::new());
+
+pub async fn output_stats(req: Req) -> ApiResult {
+    let data = req.json()?;
+    let page: String = get_str(&data, "page", "").chars().take(40).collect();
+    if page.is_empty() {
+        return Err(AppError::validation("page missing"));
+    }
+    let agent: String = req.header("user-agent").unwrap_or("").chars().take(160).collect();
+    let mut entry = json!({"client": req.client_ip(), "agent": agent});
+    for k in ["cameras", "scene", "layout", "screen", "lite"] {
+        if let Some(v) = data.get(k) {
+            entry[k] = v.clone();
+        }
+    }
+    let now = wall();
+    let mut list = OUTPUT_STATS.lock().unwrap();
+    list.retain(|(_, at, _, _)| now - at < OUTPUT_STATS_KEEP);
+    let logged = list.iter().find(|(p, ..)| *p == page).map_or(0.0, |(_, _, l, _)| *l);
+    // One line a minute per output in the log: a TV has no developer tools
+    let log_now = now - logged >= OUTPUT_STATS_LOG_EVERY;
+    if log_now {
+        let f = |c: &Value, k: &str| c.get(k).filter(|v| !v.is_null()).map(py_str).unwrap_or_else(|| "?".into());
+        let cams: Vec<String> = entry["cameras"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|c| format!("{} {} {} {}fps {}kbit/s loss {}% freezes {}", f(c, "name"), f(c, "kind"), f(c, "size"), f(c, "fps"), f(c, "kbps"), f(c, "loss"), f(c, "freezes")))
+                    .collect()
+            })
+            .unwrap_or_default();
+        info!("Studio output {}: {} [{}]", req.client_ip(), if cams.is_empty() { "no camera".to_string() } else { cams.join("; ") }, agent);
+    }
+    list.retain(|(p, ..)| *p != page);
+    list.push((page, now, if log_now { now } else { logged }, entry));
+    ok(json!({"status": "ok"}))
+}
+
+pub async fn outputs() -> ApiResult {
+    let now = wall();
+    let list: Vec<Value> = OUTPUT_STATS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, at, _, _)| now - at < OUTPUT_STATS_KEEP)
+        .map(|(_, at, _, e)| {
+            let mut e = e.clone();
+            e["seconds_ago"] = json!((now - at).round());
+            e
+        })
+        .collect();
+    ok(json!({"outputs": list, "webrtc": crate::studio_webrtc::sessions_json()}))
 }
 
 /// The look of the Studio, the Dashboard and the Overlay, and whether it is the same on all three

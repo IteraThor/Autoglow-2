@@ -1,6 +1,6 @@
 [package]
 name = "autoglow"
-version = "0.71.3"
+version = "0.72.0"
 edition = "2021"
 description = "AutoGlow 2: real-time WLED lighting for Autodarts (web server, game engine and LED stream)"
 license = "MIT"
@@ -38,6 +38,8 @@ hex = "0.4"
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 rustface = "0.1.7"
 jpeg-decoder = "0.3"
+# WebRTC for the Studio cameras on TVs and phones (pure-Rust crypto: builds for musl and Windows)
+str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
 
 [profile.release]
 lto = true

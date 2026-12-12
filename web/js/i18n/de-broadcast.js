@@ -27,6 +27,8 @@ window.agI18n.add({
   'Output for the TV or OBS': 'Ausgabe für den Fernseher oder OBS',
   'Output address copied.': 'Ausgabeadresse kopiert.',
   'Open this on the TV or in OBS': 'Öffne das auf dem Fernseher oder in OBS',
+  'Weak TV: as one video': 'Schwacher Fernseher: als ein Video',
+  'This PC draws the Studio and sends it as one video: smooth on old or slow TVs, but it uses more of this PC': 'Dieser PC zeichnet das Studio und sendet es als ein Video: flüssig auf alten oder langsamen Fernsehern, braucht aber mehr von diesem PC',
   '1920×1080. Double-click it for fullscreen; add ?chroma=green for a green background.': '1920×1080. Doppelklick für Vollbild; hänge ?chroma=green für einen grünen Hintergrund an.',
   'Output': 'Ausgabe',
   'With a made-up match, for trying looks': 'Mit einem erfundenen Match, zum Ausprobieren von Looks',

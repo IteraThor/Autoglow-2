@@ -107,6 +107,8 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
     r = r.route("/setup/controllers/{ip}", get(move || no_store_file(i.clone())));
     let live = web_dir.join("studio").join("live.html");
     r = r.route("/studio/live", get(move || no_store_file(live.clone())));
+    let video = web_dir.join("studio").join("tv.html");
+    r = r.route("/studio/tv", get(move || no_store_file(video.clone())));
     let join = web_dir.join("join.html");
     let join_short = join.clone();
     r = r.route("/join", get(move || no_store_file(join.clone())));
@@ -213,6 +215,10 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
         .route("/api/studio/stream", get(studio_routes::camera_stream))
         .route("/api/studio/frame", get(studio_routes::camera_frame))
         .route("/api/studio/video", get(studio_routes::camera_video))
+        .route("/api/studio/webrtc", post(studio_routes::camera_webrtc))
+        .route("/api/studio/webrtc/view", post(studio_routes::camera_webrtc_view))
+        .route("/api/studio/output-stats", post(studio_routes::output_stats))
+        .route("/api/studio/outputs", get(studio_routes::outputs))
         .route("/api/studio/output-log", post(studio_routes::output_log))
         .route("/api/studio/clock", get(studio_routes::clock))
         .route("/api/studio/camera-controls", get(studio_routes::get_camera_controls).post(studio_routes::set_camera_controls))

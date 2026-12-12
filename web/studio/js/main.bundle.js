@@ -158,7 +158,7 @@
   var MIN_FPS = 18;
   var SAMPLE_MS = 3e3;
   var EVERY_MS = 1e4;
-  function startLite(page) {
+  function startLite(page2) {
     if (LITE) document.documentElement.classList.add("lite");
     if (LITE || asked === "0" || window.self !== window.top) return;
     let slow = 0;
@@ -196,7 +196,7 @@
         fetch("/api/studio/output-log", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ camera: page, message: `Too slow here (${fps.toFixed(1)} fps): light mode`, secure: window.isSecureContext, webcodecs: typeof VideoDecoder !== "undefined" })
+          body: JSON.stringify({ camera: page2, message: `Too slow here (${fps.toFixed(1)} fps): light mode`, secure: window.isSecureContext, webcodecs: typeof VideoDecoder !== "undefined" })
         }).then(go, go);
       };
       requestAnimationFrame(count);
@@ -758,7 +758,7 @@ void main() {
       (a * e - b * d) * k
     ];
   }
-  var colMajor = (H) => new Float32Array([H[0], H[3], H[6], H[1], H[4], H[7], H[2], H[5], H[8]]);
+  var colMajor = (H2) => new Float32Array([H2[0], H2[3], H2[6], H2[1], H2[4], H2[7], H2[2], H2[5], H2[8]]);
   var active = /* @__PURE__ */ new Set();
   var loopOn = false;
   function setSharpWarp(box, media, m, sharpen, look) {
@@ -1134,15 +1134,30 @@ void main() {
     const nw = media.videoWidth || media.naturalWidth || 16;
     const nh = media.videoHeight || media.naturalHeight || 9;
     const [cw, ch] = contentSize(w, h, nw / nh);
-    const H = homography(BOARD_MARKS, pts.map(([u, v]) => [(u - 0.5) * cw, (v - 0.5) * ch]));
-    if (!H) return null;
-    const raw = project(H, [x, y]);
+    const H2 = homography(BOARD_MARKS, pts.map(([u, v]) => [(u - 0.5) * cw, (v - 0.5) * ch]));
+    if (!H2) return null;
+    const raw = project(H2, [x, y]);
     const point = raw && elementToBox(box, w, h, raw);
     const corners = [[-cw / 2, -ch / 2], [cw / 2, -ch / 2], [cw / 2, ch / 2], [-cw / 2, ch / 2]].map((c) => elementToBox(box, w, h, c));
     if (!point || corners.some((c) => !c)) return null;
     const xs = corners.map((c) => c[0]).sort((a, b) => a - b);
     const ys = corners.map((c) => c[1]).sort((a, b) => a - b);
     return { point, picture: [xs[1], ys[1], xs[2], ys[2]] };
+  }
+  function pictureRect(box) {
+    const media = box == null ? void 0 : box.querySelector(MEDIA_SELECTOR);
+    if (!media || !box._framing) return null;
+    const w = media.offsetWidth;
+    const h = media.offsetHeight;
+    const nw = media.videoWidth || media.naturalWidth;
+    const nh = media.videoHeight || media.naturalHeight;
+    if (!w || !h || !nw || !nh) return null;
+    const [cw, ch] = contentSize(w, h, nw / nh);
+    const corners = [[-cw / 2, -ch / 2], [cw / 2, -ch / 2], [cw / 2, ch / 2], [-cw / 2, ch / 2]].map((c) => elementToBox(box, w, h, c));
+    if (corners.some((c) => !c)) return null;
+    const xs = corners.map((c) => c[0]).sort((a, b) => a - b);
+    const ys = corners.map((c) => c[1]).sort((a, b) => a - b);
+    return [xs[1], ys[1], xs[2], ys[2]];
   }
   function setDartFocus(box, cam, focus2, ms2 = 700) {
     let dz = 1;
@@ -1152,13 +1167,16 @@ void main() {
     if (at) {
       dz = focus2.zoom;
       const [x0, y0, x1, y1] = at.picture;
-      const fit2 = (want, half, lo, hi) => {
-        const min = half - dz * hi;
-        const max = -half - dz * lo;
-        return min <= max ? Math.max(min, Math.min(max, want)) : -dz * (lo + hi) / 2;
+      const bw = box.clientWidth / 2;
+      const bh = box.clientHeight / 2;
+      const [v0x, v0y, v1x, v1y] = box._view || [-bw, -bh, bw, bh];
+      const fit2 = (want, v0, v1, lo, hi) => {
+        const min = v1 - dz * hi;
+        const max = v0 - dz * lo;
+        return min <= max ? Math.max(min, Math.min(max, want)) : (v0 + v1) / 2 - dz * (lo + hi) / 2;
       };
-      dx = fit2(-dz * at.point[0], box.clientWidth / 2, x0, x1);
-      dy = fit2(-dz * at.point[1], box.clientHeight / 2, y0, y1);
+      dx = fit2((v0x + v1x) / 2 - dz * at.point[0], v0x, v1x, x0, x1);
+      dy = fit2((v0y + v1y) / 2 - dz * at.point[1], v0y, v1y, y0, y1);
     }
     box.style.setProperty("--dart-ms", `${Math.round(ms2)}ms`);
     box.style.setProperty("--dart-zoom", String(dz));
@@ -1176,12 +1194,12 @@ void main() {
     if (!target2) return null;
     const s = warp.strength;
     const dst = src.map((p, i) => [p[0] + s * (target2[i][0] - p[0]), p[1] + s * (target2[i][1] - p[1])]);
-    const H = homography(src, dst);
-    if (!H) return null;
+    const H2 = homography(src, dst);
+    if (!H2) return null;
     const corners = [[-cw / 2, -ch / 2], [cw / 2, -ch / 2], [cw / 2, ch / 2], [-cw / 2, ch / 2]];
     const quad = [];
     for (const c of corners) {
-      const p = project(H, c);
+      const p = project(H2, c);
       if (!p) return null;
       quad.push(p);
     }
@@ -1195,14 +1213,14 @@ void main() {
     const shift = ([x, y]) => [x - cx, y - cy];
     const k = coverScale(quad.map(shift), [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(shift));
     if (!k) return null;
-    const [g, hh, one] = [H[6], H[7], H[8]];
+    const [g, hh, one] = [H2[6], H2[7], H2[8]];
     return [
-      k * H[0] + (1 - k) * cx * g,
-      k * H[1] + (1 - k) * cx * hh,
-      k * H[2] + (1 - k) * cx * one,
-      k * H[3] + (1 - k) * cy * g,
-      k * H[4] + (1 - k) * cy * hh,
-      k * H[5] + (1 - k) * cy * one,
+      k * H2[0] + (1 - k) * cx * g,
+      k * H2[1] + (1 - k) * cx * hh,
+      k * H2[2] + (1 - k) * cx * one,
+      k * H2[3] + (1 - k) * cy * g,
+      k * H2[4] + (1 - k) * cy * hh,
+      k * H2[5] + (1 - k) * cy * one,
       g,
       hh,
       one
@@ -1245,10 +1263,10 @@ void main() {
     if (t2 <= 0 || t2 >= 1) return null;
     return [a1[0] + t2 * d1[0], a1[1] + t2 * d1[1]];
   }
-  function project(H, [x, y]) {
-    const w = H[6] * x + H[7] * y + H[8];
+  function project(H2, [x, y]) {
+    const w = H2[6] * x + H2[7] * y + H2[8];
     if (w <= 1e-6) return null;
-    return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w];
+    return [(H2[0] * x + H2[1] * y + H2[2]) / w, (H2[3] * x + H2[4] * y + H2[5]) / w];
   }
   function coverScale(quad, rect) {
     let area = 0;
@@ -1289,8 +1307,8 @@ void main() {
     const hv = A.map((row, i) => row[8] / row[i]);
     return [...hv, 1];
   }
-  function toMatrix3d(H) {
-    const v = [H[0], H[3], 0, H[6], H[1], H[4], 0, H[7], 0, 0, 1, 0, H[2], H[5], 0, H[8]];
+  function toMatrix3d(H2) {
+    const v = [H2[0], H2[3], 0, H2[6], H2[1], H2[4], 0, H2[7], 0, 0, 1, 0, H2[2], H2[5], 0, H2[8]];
     return `matrix3d(${v.map((n2) => +n2.toPrecision(8)).join(",")})`;
   }
 
@@ -1431,6 +1449,165 @@ void main() {
     if (seen.size > 200) [...seen].slice(0, 100).forEach((k) => seen.delete(k));
   }
 
+  // js/webrtc.js
+  var FIRST_FRAME_MS2 = 12e3;
+  var LOST_MS = 4e3;
+  var webrtcSupported = () => typeof RTCPeerConnection !== "undefined";
+  function createWebrtcCamera(url, { need = 1080, onError, onEnded } = {}) {
+    const video = el("video", "cam-rtc");
+    video.muted = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.setAttribute("playsinline", "");
+    let pc = null;
+    let closed = false;
+    let lostTimer = 0;
+    let firstTimer = 0;
+    let session2 = null;
+    let sentNeed = Math.round(need);
+    let needTimer = 0;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(lostTimer);
+      clearTimeout(firstTimer);
+      clearTimeout(needTimer);
+      try {
+        if (pc) pc.close();
+      } catch (e) {
+      }
+      video.srcObject = null;
+    };
+    const fail = (reason, status) => {
+      if (!closed) {
+        close();
+        if (onError) onError(reason, status);
+      }
+    };
+    const ended = () => {
+      if (!closed) {
+        close();
+        if (onEnded) onEnded();
+      }
+    };
+    video.closeStream = close;
+    const postNeed = () => {
+      if (closed || !session2 || need === sentNeed) return;
+      sentNeed = need;
+      fetch(`/api/studio/webrtc/view?session=${session2}&h=${need}`, { method: "POST" }).catch(() => {
+      });
+    };
+    video.setNeed = (lines) => {
+      need = Math.max(1, Math.round(lines));
+      clearTimeout(needTimer);
+      needTimer = setTimeout(postNeed, 300);
+    };
+    let prev2 = null;
+    video.rtcStats = async () => {
+      if (!pc || closed) return null;
+      let inbound = null;
+      try {
+        const report = await pc.getStats();
+        report.forEach((r) => {
+          if (r.type === "inbound-rtp" && (r.kind || r.mediaType) === "video") inbound = r;
+        });
+      } catch (e) {
+        return null;
+      }
+      if (!inbound) return null;
+      const now = Date.now();
+      const out = {
+        kind: "webrtc",
+        session: session2,
+        size: inbound.frameWidth ? `${inbound.frameWidth}\xD7${inbound.frameHeight}` : `${video.videoWidth}\xD7${video.videoHeight}`,
+        fps: inbound.framesPerSecond != null ? Math.round(inbound.framesPerSecond) : null,
+        freezes: inbound.freezeCount != null ? inbound.freezeCount : null,
+        kbps: null,
+        loss: null,
+        buffer_ms: null
+      };
+      if (prev2) {
+        const seconds = (now - prev2.at) / 1e3;
+        if (seconds > 0) {
+          out.kbps = Math.round((inbound.bytesReceived - prev2.bytes) * 8 / seconds / 1e3);
+          if (out.fps == null && inbound.framesDecoded != null) out.fps = Math.round((inbound.framesDecoded - prev2.decoded) / seconds);
+        }
+        const lost = (inbound.packetsLost || 0) - prev2.lost;
+        const got = (inbound.packetsReceived || 0) - prev2.received;
+        out.loss = lost + got > 0 ? Math.round(1e3 * Math.max(0, lost) / (lost + got)) / 10 : 0;
+        const emitted = (inbound.jitterBufferEmittedCount || 0) - prev2.emitted;
+        if (emitted > 0) out.buffer_ms = Math.round(1e3 * ((inbound.jitterBufferDelay || 0) - prev2.delay) / emitted);
+      }
+      prev2 = {
+        at: now,
+        bytes: inbound.bytesReceived || 0,
+        decoded: inbound.framesDecoded || 0,
+        lost: inbound.packetsLost || 0,
+        received: inbound.packetsReceived || 0,
+        emitted: inbound.jitterBufferEmittedCount || 0,
+        delay: inbound.jitterBufferDelay || 0
+      };
+      return out;
+    };
+    const show = (stream) => {
+      if (video.srcObject === stream) return;
+      video.srcObject = stream;
+      const p = video.play();
+      if (p && p.catch) p.catch(() => {
+      });
+    };
+    const onFrame = () => clearTimeout(firstTimer);
+    video.addEventListener("loadeddata", onFrame);
+    (async () => {
+      try {
+        pc = new RTCPeerConnection({ iceServers: [] });
+        if (pc.addTransceiver) pc.addTransceiver("video", { direction: "recvonly" });
+        pc.ontrack = (e) => {
+          try {
+            if ("playoutDelayHint" in e.receiver) e.receiver.playoutDelayHint = 0;
+          } catch (err) {
+          }
+          try {
+            if ("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0;
+          } catch (err) {
+          }
+          show(e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]));
+        };
+        if (!("ontrack" in pc)) pc.onaddstream = (e) => show(e.stream);
+        pc.oniceconnectionstatechange = () => {
+          const state = pc.iceConnectionState;
+          if (state === "failed" || state === "closed") ended();
+          else if (state === "disconnected") {
+            clearTimeout(lostTimer);
+            lostTimer = setTimeout(ended, LOST_MS);
+          } else if (state === "connected" || state === "completed") clearTimeout(lostTimer);
+        };
+        const offer = await pc.createOffer({ offerToReceiveVideo: true, offerToReceiveAudio: false });
+        await pc.setLocalDescription(offer);
+        const res = await fetch(`${url}&h=${sentNeed}`, { method: "POST", headers: { "Content-Type": "application/sdp" }, body: pc.localDescription.sdp });
+        if (closed) return;
+        if (!res.ok) {
+          let message = `HTTP ${res.status}`;
+          try {
+            message = (await res.json()).message || message;
+          } catch (e) {
+          }
+          fail(message, res.status);
+          return;
+        }
+        session2 = res.headers.get("X-Session");
+        const sdp = await res.text();
+        if (closed) return;
+        postNeed();
+        await pc.setRemoteDescription({ type: "answer", sdp });
+        firstTimer = setTimeout(() => fail("No WebRTC picture", 0), FIRST_FRAME_MS2);
+      } catch (err) {
+        fail(`WebRTC: ${err && err.message || err}`, 0);
+      }
+    })();
+    return video;
+  }
+
   // js/cameras.js
   var BLUR_MS = LITE ? 1e3 : 150;
   var LAYOUTS = ["split", "board", "player"];
@@ -1444,6 +1621,21 @@ void main() {
     camsBox = cams;
     boxes = { board: cams.querySelector("#camBoard"), player: cams.querySelector("#camPlayer") };
     blurCanvas = canvas;
+    let queued2 = 0;
+    const again = () => {
+      if (!queued2) queued2 = requestAnimationFrame(() => {
+        queued2 = 0;
+        arrange();
+      });
+    };
+    for (const box of Object.values(boxes)) {
+      for (const type of ["load", "loadedmetadata", "resize"]) box.addEventListener(type, again, true);
+    }
+    let resized = 0;
+    window.addEventListener("resize", () => {
+      clearTimeout(resized);
+      resized = setTimeout(updateNeeds, 400);
+    });
   }
   var hasCamera = (cam) => !!cam && ((cam.kind === "server" || cam.kind === "device") && !!cam.device_id || cam.kind === "url" && !!cam.url);
   var playerSwitched = (cams) => {
@@ -1467,8 +1659,89 @@ void main() {
     const use = camerasInUse();
     if (camsBox.dataset.layout !== name) camsBox.dataset.layout = name;
     if (camsBox.dataset.cams !== use) camsBox.dataset.cams = use;
+    arrange();
     applyPace();
     return name;
+  }
+  var W = 1920;
+  var H = 1080;
+  var FULL_TOL = 24;
+  var MIN_COL = 360;
+  var MAX_FILL = 1.5;
+  var PIP_LANDSCAPE = 302.4;
+  var PIP_PORTRAIT = 400;
+  var PIP_RIGHT = 46.4;
+  var PIP_TOP = 56;
+  var PIP_RADIUS = 11.2;
+  var FULL = { x0: 0, y0: 0, x1: W, y1: H };
+  var clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  var px = (v) => `${Math.round(v * 100) / 100 || 0}px`;
+  function natural(slot) {
+    const r = pictureRect(boxes[slot]);
+    if (!r) return FULL;
+    const n2 = { x0: clamp(r[0] + W / 2, 0, W), y0: clamp(r[1] + H / 2, 0, H), x1: clamp(r[2] + W / 2, 0, W), y1: clamp(r[3] + H / 2, 0, H) };
+    return n2.x1 - n2.x0 < 64 || n2.y1 - n2.y0 < 64 ? FULL : n2;
+  }
+  var fullWidth = (n2) => (n2.x1 - n2.x0) * H / (n2.y1 - n2.y0);
+  function place(box, n2, [sx, sy, sw, sh], radius = 0, z = 1) {
+    const k = Math.max(sw / (n2.x1 - n2.x0), sh / (n2.y1 - n2.y0));
+    const vw = sw / k;
+    const vh = sh / k;
+    const lx = clamp((n2.x0 + n2.x1 - vw) / 2, n2.x0, n2.x1 - vw);
+    const ty = clamp((n2.y0 + n2.y1 - vh) / 2, n2.y0, n2.y1 - vh);
+    const transform = `translate(${px(sx - lx * k)}, ${px(sy - ty * k)}) scale(${Math.round(k * 1e4) / 1e4})`;
+    const clip = `inset(${px(ty)} ${px(W - lx - vw)} ${px(H - ty - vh)} ${px(lx)} round ${px(radius / k)})`;
+    if (box.style.transform !== transform) box.style.transform = transform;
+    if (box.style.clipPath !== clip) box.style.clipPath = clip;
+    box.style.zIndex = String(z);
+    box._k = k;
+    box._view = [lx - W / 2, ty - H / 2, lx + vw - W / 2, ty + vh - H / 2];
+  }
+  function withCorner(full, nFull, corner, nCorner) {
+    place(full, nFull, [0, 0, W, H]);
+    const portrait = fullWidth(nCorner) < W - FULL_TOL;
+    const ph = portrait ? PIP_PORTRAIT : PIP_LANDSCAPE;
+    const pw = Math.min(W * PIP_LANDSCAPE / H, fullWidth(nCorner) * ph / H);
+    place(corner, nCorner, [W - PIP_RIGHT - pw, PIP_TOP, pw, ph], PIP_RADIUS, 2);
+  }
+  function arrange() {
+    var _a;
+    if (!camsBox) return;
+    const layout = camsBox.dataset.layout;
+    const nb = natural("board");
+    const np = natural("player");
+    let seam = 0;
+    if (camsBox.dataset.cams !== "both") {
+      place(boxes.board, FULL, [0, 0, W, H]);
+      place(boxes.player, FULL, [0, 0, W, H]);
+    } else {
+      const ab = fullWidth(nb);
+      const ap = fullWidth(np);
+      if (layout === "split") {
+        seam = clamp(W * ab / (ab + ap), MIN_COL, W - MIN_COL);
+      } else {
+        const focusBoard = layout !== "player";
+        const af = focusBoard ? ab : ap;
+        const ao = focusBoard ? ap : ab;
+        let other = W - af;
+        if (af >= W - FULL_TOL || other < MIN_COL) {
+          if (focusBoard) withCorner(boxes.board, nb, boxes.player, np);
+          else withCorner(boxes.player, np, boxes.board, nb);
+        } else {
+          other = Math.min(other, Math.max(MIN_COL, ao * MAX_FILL));
+          seam = focusBoard ? W - other : other;
+        }
+      }
+      if (seam) {
+        place(boxes.board, nb, [0, 0, seam, H]);
+        place(boxes.player, np, [seam, 0, W - seam, H]);
+      }
+    }
+    camsBox.dataset.columns = seam ? "2" : "1";
+    updateNeeds();
+    const divider = camsBox.querySelector(".cam-divider");
+    if (divider && seam) divider.style.left = px(seam - 2);
+    (_a = camsBox.parentElement) == null ? void 0 : _a.style.setProperty("--seam", px(clamp(seam || W / 2, 64, W - 648)));
   }
   var onAir = false;
   function paceOf(slot) {
@@ -1488,6 +1761,27 @@ void main() {
   function setOnAir(on) {
     onAir = on;
     applyPace();
+    updateNeeds();
+  }
+  function needLines(slot) {
+    var _a;
+    if (!onAir) return 1;
+    const box = boxes[slot];
+    const stage2 = camsBox.parentElement;
+    const stageScale = stage2 ? stage2.getBoundingClientRect().width / W : 1;
+    const r = pictureRect(box);
+    const f = box._framing;
+    const sideways = f && (f.rot === 90 || f.rot === 270);
+    const span = r ? sideways ? r[2] - r[0] : r[3] - r[1] : H;
+    const dart = slot === "board" ? ((_a = dartZoom()) == null ? void 0 : _a.zoom) || 1 : 1;
+    return Math.round(span * (box._k || 1) * stageScale * (window.devicePixelRatio || 1) * dart);
+  }
+  function updateNeeds() {
+    if (!camsBox) return;
+    for (const slot of ["board", "player"]) {
+      const video = boxes[slot].querySelector("video.cam-rtc");
+      if (video && video.setNeed) video.setNeed(needLines(slot));
+    }
   }
   function emptyCam(box, title, note, action) {
     const empty = el("div", "cam-empty");
@@ -1523,18 +1817,38 @@ void main() {
         img.onerror = null;
         img.src = "";
       });
-      box.querySelectorAll("canvas.cam-live").forEach((c) => c.closeStream());
+      box.querySelectorAll("canvas.cam-live, video.cam-rtc").forEach((c) => c.closeStream());
     });
   }
   var mjpegOnly = /* @__PURE__ */ new Set();
   function serverCamera(box, cam, title, key2) {
-    var _a, _b;
+    var _a, _b, _c;
     const delay = outputDelay();
     const query = `cam=${encodeURIComponent(cam.device_id)}&res=${encodeURIComponent(((_a = ctx.settings) == null ? void 0 : _a.camera_resolution) || "720p")}${delay ? `&delay=${delay}` : ""}${ctx.demo ? "&preview=1" : ""}&t=${Date.now()}`;
     const retry = () => {
       if (cameraKey === key2) serverCamera(box, cam, title, key2);
     };
-    if (((_b = ctx.settings) == null ? void 0 : _b.h264_cameras) && h264Supported() && !mjpegOnly.has(cam.device_id)) {
+    if (((_b = ctx.settings) == null ? void 0 : _b.h264_cameras) && !h264Supported() && webrtcSupported() && !mjpegOnly.has(cam.device_id)) {
+      const video = createWebrtcCamera(`/api/studio/webrtc?${query}`, {
+        need: needLines(box === boxes.board ? "board" : "player"),
+        onError: (reason, status) => {
+          if (status === 0 || status === 415 || status === 500 || reason.startsWith("No H.264")) {
+            reportCameraProblem(title, `${reason} - MJPEG instead`, status);
+            mjpegOnly.add(cam.device_id);
+            retry();
+          } else {
+            showCameraError(box, title, reason, retry, status);
+          }
+        },
+        onEnded: () => {
+          reportCameraProblem(title, "WebRTC connection lost", "ended");
+          setTimeout(retry, 1e3);
+        }
+      });
+      setMedia(box, video);
+      return;
+    }
+    if (((_c = ctx.settings) == null ? void 0 : _c.h264_cameras) && h264Supported() && !mjpegOnly.has(cam.device_id)) {
       const video = createLiveCamera(`/api/studio/video?${query}`, {
         format: "h264",
         onError: (reason, status) => {
@@ -1655,6 +1969,7 @@ void main() {
     const cams = ((_a = ctx.settings) == null ? void 0 : _a.cameras) || {};
     applyFraming(boxes.board, cams.board || {});
     applyFraming(boxes.player, cams.player || {});
+    arrange();
     const player = playerShown(cams);
     const key2 = JSON.stringify([streamKey(cams.board), player && streamKey(cams.player), (_b = ctx.settings) == null ? void 0 : _b.camera_resolution, chroma, outputDelay()]);
     if (key2 === cameraKey) return;
@@ -2787,6 +3102,63 @@ void main() {
     if (box) box.replaceChildren();
   }
 
+  // js/outputstats.js
+  var EVERY_MS2 = LITE ? 2e4 : 1e4;
+  var CAMERA_NAMES = { camBoard: "Board camera", camPlayer: "Player camera" };
+  var page = Math.random().toString(36).slice(2, 10);
+  var canvasPrev = /* @__PURE__ */ new WeakMap();
+  async function readCamera(cam) {
+    const name = CAMERA_NAMES[cam.id] || cam.id;
+    const rtc = cam.querySelector("video.cam-rtc");
+    if (rtc && rtc.rtcStats) {
+      const st = await rtc.rtcStats();
+      return st ? __spreadValues({ name }, st) : { name, kind: "webrtc", size: null };
+    }
+    const canvas = cam.querySelector("canvas.cam-live");
+    if (canvas && canvas.lag) {
+      const lag = canvas.lag;
+      const now = Date.now();
+      const prev2 = canvasPrev.get(canvas);
+      canvasPrev.set(canvas, { at: now, bytes: lag.bytes });
+      const recent = lag.samples.filter((s) => now - s.shown <= 2e3).length;
+      return {
+        name,
+        kind: lag.format,
+        size: `${canvas.width}\xD7${canvas.height}`,
+        fps: Math.round(recent / 2),
+        kbps: prev2 && now > prev2.at ? Math.round((lag.bytes - prev2.bytes) * 8 / ((now - prev2.at) / 1e3) / 1e3) : null,
+        loss: null,
+        freezes: null
+      };
+    }
+    if (cam.querySelector("img, video")) return { name, kind: "other" };
+    return null;
+  }
+  function startOutputStats() {
+    const send = async () => {
+      const cams = document.querySelectorAll(".cam");
+      const cameras = [];
+      for (const cam of cams) {
+        if (getComputedStyle(cam).display === "none") continue;
+        const st = await readCamera(cam);
+        if (st) cameras.push(st);
+      }
+      const stage2 = document.getElementById("stage");
+      const body = {
+        page,
+        cameras,
+        lite: LITE,
+        scene: stage2 ? stage2.dataset.scene : null,
+        layout: stage2 ? stage2.dataset.layout : null,
+        screen: `${innerWidth}\xD7${innerHeight}@${(window.devicePixelRatio || 1).toFixed(2)}`
+      };
+      fetch("/api/studio/output-stats", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {
+      });
+    };
+    setTimeout(send, 3e3);
+    setInterval(send, EVERY_MS2);
+  }
+
   // js/lagmeter.js
   var WINDOW_MS = 2e3;
   var CLOCK_EVERY_MS = 15e3;
@@ -2819,7 +3191,7 @@ void main() {
     const now = Date.now();
     const samples = lag.samples.filter((s) => now - s.shown <= WINDOW_MS);
     const seconds = prev2 ? (now - prev2.at) / 1e3 : 0;
-    const mbit = prev2 && seconds > 0 ? (lag.bytes - prev2.bytes) * 8 / seconds / 1e6 : null;
+    const mbit2 = prev2 && seconds > 0 ? (lag.bytes - prev2.bytes) * 8 / seconds / 1e6 : null;
     const net = median(samples.map((s) => s.arrived + offset - s.sent));
     const decode = median(samples.map((s) => s.decoded - s.arrived));
     const draw2 = median(samples.map((s) => s.shown - s.decoded));
@@ -2832,7 +3204,7 @@ void main() {
       format: lag.format,
       size: `${canvas.width}\xD7${canvas.height}`,
       fps: samples.length / (WINDOW_MS / 1e3),
-      mbit,
+      mbit: mbit2,
       net,
       decode,
       draw: draw2,
@@ -2850,6 +3222,30 @@ void main() {
     if (m.total <= 250) return "AutoGlow \u2192 this screen is fast. Any delay you still see comes before AutoGlow (camera, Autodarts)";
     return "Some delay between AutoGlow and this screen";
   }
+  var sessions = [];
+  async function pollSessions() {
+    try {
+      const res = await fetch("/api/studio/outputs", { cache: "no-store" });
+      sessions = (await res.json()).webrtc || [];
+    } catch (e) {
+    }
+  }
+  var mbit = (kbps) => kbps == null ? "\u2013" : `${(kbps / 1e3).toFixed(1)} Mbit/s`;
+  function rtcVerdict(st, srv) {
+    if (!st || !st.size) return "Connecting\u2026";
+    if (st.loss > 3) return `Network loses ${st.loss}% of the packets: try a cable or 5 GHz WiFi`;
+    if (srv && srv.estimate_kbps != null && srv.want_lines > parseInt(srv.step, 10) && srv.estimate_kbps < 6e3) {
+      return `The network (${mbit(srv.estimate_kbps)}) limits this camera to ${srv.step}: a cable or 5 GHz WiFi gives the full picture`;
+    }
+    if (st.fps != null && st.fps < 20) return "Fewer frames than the camera sends: the network or this screen is too slow";
+    return srv && srv.want_lines <= parseInt(srv.step, 10) ? `Sharp enough for its size on this screen (${srv.step})` : "Smooth";
+  }
+  function rtcRow(name, st, srv, colors) {
+    var _a, _b, _c;
+    const lossColor = (st == null ? void 0 : st.loss) == null ? colors[""] : st.loss <= 0.5 ? colors.ok : st.loss <= 3 ? colors.warn : colors.bad;
+    const fpsColor = (st == null ? void 0 : st.fps) == null ? colors[""] : st.fps >= 25 ? colors.ok : st.fps >= 18 ? colors.warn : colors.bad;
+    return `<div style="margin-top:6px"><b>${name}</b> \xB7 WebRTC ${(st == null ? void 0 : st.size) || "\u2013"} \xB7 <span style="color:${fpsColor}">${(_a = st == null ? void 0 : st.fps) != null ? _a : "\u2013"} fps</span> \xB7 ${mbit(st == null ? void 0 : st.kbps)}</div>` + (srv ? `<div style="font-size:18px">Step ${srv.step} \xB7 needs ${srv.want_lines} lines \xB7 network ${srv.estimate_kbps == null ? "not measured" : mbit(srv.estimate_kbps)}</div>` : "") + `<div><span style="color:${lossColor}">Loss ${(_b = st == null ? void 0 : st.loss) != null ? _b : "\u2013"}%</span> \xB7 Buffer ${ms(st == null ? void 0 : st.buffer_ms)} \xB7 Freezes ${(_c = st == null ? void 0 : st.freezes) != null ? _c : "\u2013"}` + (srv ? ` \xB7 RTT ${srv.rtt_ms} ms \xB7 Resent ${srv.nacks} \xB7 Step changes ${srv.step_changes}` : "") + `</div><div style="opacity:.85">${rtcVerdict(st, srv)}</div>`;
+  }
   function startLagMeter() {
     const box = document.createElement("div");
     box.className = "lag-meter";
@@ -2860,20 +3256,27 @@ void main() {
     const prev2 = /* @__PURE__ */ new WeakMap();
     syncClock();
     setInterval(syncClock, CLOCK_EVERY_MS);
-    setInterval(() => {
+    pollSessions();
+    setInterval(pollSessions, 2e3);
+    setInterval(async () => {
       var _a, _b;
       const rows = [];
-      document.querySelectorAll(".cam").forEach((cam) => {
+      for (const cam of document.querySelectorAll(".cam")) {
         const canvas = cam.querySelector("canvas.cam-live");
         const name = NAMES[cam.id] || cam.id;
+        if (cam.querySelector("video.cam-rtc")) {
+          const st = await readCamera(cam);
+          rows.push(rtcRow(name, st, sessions.find((x) => String(x.id) === String(st == null ? void 0 : st.session)), colors));
+          continue;
+        }
         if (!(canvas == null ? void 0 : canvas.lag)) {
           if (cam.querySelector("img, video")) rows.push(`<div><b>${name}</b>: not an AutoGlow camera stream, not measured</div>`);
-          return;
+          continue;
         }
         const m = measure(canvas, prev2.get(canvas));
         prev2.set(canvas, m);
         rows.push(`<div style="margin-top:6px"><b>${name}</b> \xB7 ${m.format === "h264" ? "H.264" : "MJPEG"} ${m.size} \xB7 ${m.fps.toFixed(0)} fps \xB7 ${m.mbit == null ? "\u2013" : m.mbit.toFixed(1)} Mbit/s</div><div style="font-size:20px;color:${colors[level(m.total, 250, 600)]}">AutoGlow \u2192 screen ${ms(m.total)}</div><div>${cell("Network", m.net, 120, 300)} \xB7 ${cell("Decode", m.decode, 60, 150)} \xB7 ${cell("Draw", m.draw, 40, 100)}${m.encode == null ? "" : ` \xB7 ${cell("Encode", m.encode, 60, 150)}`}${m.queued == null ? "" : ` \xB7 <span style="color:${colors[m.queued >= 3 ? "bad" : m.queued ? "warn" : "ok"]}">Waiting ${m.queued}</span>`}</div><div style="opacity:.85">${verdict(m)}</div>`);
-      });
+      }
       const zoom = outputDelay();
       box.innerHTML = `<div><b>Lag readout</b> \xB7 camera fps ${(_b = (_a = ctx.settings) == null ? void 0 : _a.relay_fps) != null ? _b : "?"} \xB7 dart zoom delay ${zoom ? `${zoom} s` : "off"} \xB7 clock \xB1${rtt == null ? "?" : Math.round(rtt / 2)} ms</div>` + (rows.join("") || "<div>No camera on screen</div>") + '<div style="opacity:.6;margin-top:6px">Camera \u2192 AutoGlow is not measured</div>';
     }, 1e3);
@@ -2908,9 +3311,15 @@ void main() {
   if (window.self !== window.top) $4("hint").hidden = true;
   setTimeout(() => $4("hint").classList.add("gone"), 4e3);
   if (CHROMA) document.body.dataset.chroma = "green";
+  if (params.get("render") === "1") {
+    $4("hint").hidden = true;
+    document.body.dataset.render = "1";
+    document.body.appendChild(el("div", "render-tick"));
+  }
   startLite("Studio");
   initCameras($4("cams"), $4("blur"));
   if (params.get("debug") === "1") startLagMeter();
+  if (!EDIT) startOutputStats();
   var miniBoard = new MiniBoard($4("miniBoard"));
   var demoFeed = ctx.demo ? new DemoFeed() : null;
   var scene = null;
