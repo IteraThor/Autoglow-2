@@ -44,8 +44,8 @@ pub async fn get_studio(State(s): State<S>, req: Req) -> ApiResult {
     let ip = lan_ip();
     let port = req.header("host").and_then(|h| h.rsplit_once(':')).and_then(|(_, p)| p.parse::<u16>().ok()).unwrap_or(80);
     out.insert("output_url".into(), json!(if ip.is_empty() { String::new() } else { format!("http://{}:{}/studio/live", ip, port) }));
-    // The address for any screen: /tv picks the page or the finished video by itself
-    out.insert("tv_url".into(), json!(if ip.is_empty() { String::new() } else { format!("http://{}:{}/tv", ip, port) }));
+    // The address for any screen: /tv picks the page or the finished video by itself (port 80: no port)
+    out.insert("tv_url".into(), json!(crate::studio_network::tv_url(&ip, port)));
     let h264 = tokio::task::spawn_blocking(crate::studio_video::encoder_available).await.unwrap_or(false);
     out.insert("h264_cameras".into(), json!(h264));
     out.extend(studio::text_info());
@@ -666,7 +666,7 @@ pub async fn camera_webrtc(State(s): State<S>, req: Req) -> ApiResult {
         delay,
         render,
     };
-    let step = rtc::first_step(want);
+    let step = if render { rtc::first_step(want).max(crate::studio_guard::min_step()) } else { rtc::first_step(want) };
     let c = source.open(step);
     let viewer = c.add_viewer();
     // The hidden desktop needs a few seconds to start Chromium and draw the page
@@ -755,6 +755,11 @@ const OUTPUT_STATS_KEEP: f64 = 60.0;
 const OUTPUT_STATS_LOG_EVERY: f64 = 60.0;
 /// (page id, last report, last logged, report)
 static OUTPUT_STATS: std::sync::Mutex<Vec<(String, f64, f64, Value)>> = std::sync::Mutex::new(Vec::new());
+/// Screens told to switch mode (Studio › Screens): (device or page id, mode, when). The screen picks it up
+/// with its next report and opens /tv?mode=<mode>
+static SWITCH: std::sync::Mutex<Vec<(String, String, f64)>> = std::sync::Mutex::new(Vec::new());
+const SWITCH_KEEP: f64 = 60.0;
+const MODES: [&str; 4] = ["auto", "page", "lite", "video"];
 
 pub async fn output_stats(req: Req) -> ApiResult {
     let data = req.json()?;
@@ -764,7 +769,7 @@ pub async fn output_stats(req: Req) -> ApiResult {
     }
     let agent: String = req.header("user-agent").unwrap_or("").chars().take(160).collect();
     let mut entry = json!({"client": req.client_ip(), "agent": agent});
-    for k in ["cameras", "scene", "layout", "screen", "lite"] {
+    for k in ["cameras", "scene", "layout", "screen", "lite", "device", "mode", "via", "auto", "page_fps", "render", "pc_screen"] {
         if let Some(v) = data.get(k) {
             entry[k] = v.clone();
         }
@@ -787,8 +792,32 @@ pub async fn output_stats(req: Req) -> ApiResult {
         let cams: Vec<String> = entry["cameras"].as_array().map(|a| a.iter().map(line).collect()).unwrap_or_default();
         info!("Studio output {}: {} [{}]", req.client_ip(), if cams.is_empty() { "no camera".to_string() } else { cams.join("; ") }, agent);
     }
+    let device = entry.get("device").map(py_str).filter(|d| !d.is_empty()).unwrap_or_else(|| page.clone());
     list.retain(|(p, ..)| *p != page);
-    list.push((page, now, if log_now { now } else { logged }, entry));
+    list.push((page.clone(), now, if log_now { now } else { logged }, entry));
+    drop(list);
+    // A switch asked for in Studio › Screens: this screen opens /tv in that mode
+    let mut switch = SWITCH.lock().unwrap();
+    switch.retain(|(_, _, at)| now - at < SWITCH_KEEP);
+    if let Some(i) = switch.iter().position(|(id, ..)| *id == device || *id == page) {
+        let (_, mode, _) = switch.remove(i);
+        info!("Studio output {}: switched to {}", req.client_ip(), mode);
+        return ok(json!({"status": "ok", "go": format!("/tv?mode={}", mode)}));
+    }
+    ok(json!({"status": "ok"}))
+}
+
+/// Studio › Screens: switch one screen (its device id, else its page id) to auto, page, lite or video
+pub async fn output_switch(req: Req) -> ApiResult {
+    let data = req.json()?;
+    let id: String = get_str(&data, "device", "").chars().take(40).collect();
+    let mode = get_str(&data, "mode", "");
+    if id.is_empty() || !MODES.contains(&mode.as_str()) {
+        return Err(AppError::validation("device and mode (auto, page, lite or video) needed"));
+    }
+    let mut switch = SWITCH.lock().unwrap();
+    switch.retain(|(d, ..)| *d != id);
+    switch.push((id, mode, wall()));
     ok(json!({"status": "ok"}))
 }
 
@@ -799,13 +828,15 @@ pub async fn outputs() -> ApiResult {
         .unwrap()
         .iter()
         .filter(|(_, at, _, _)| now - at < OUTPUT_STATS_KEEP)
-        .map(|(_, at, _, e)| {
+        .map(|(page, at, _, e)| {
             let mut e = e.clone();
+            e["page"] = json!(page);
             e["seconds_ago"] = json!((now - at).round());
             e
         })
         .collect();
-    ok(json!({"outputs": list, "webrtc": crate::studio_webrtc::sessions_json()}))
+    let switching: Vec<Value> = SWITCH.lock().unwrap().iter().filter(|(_, _, at)| now - at < SWITCH_KEEP).map(|(d, m, _)| json!({"device": d, "mode": m})).collect();
+    ok(json!({"outputs": list, "switching": switching, "webrtc": crate::studio_webrtc::sessions_json()}))
 }
 
 /// The look of the Studio, the Dashboard and the Overlay, and whether it is the same on all three
@@ -819,4 +850,109 @@ pub async fn post_look(State(s): State<S>, req: Req) -> ApiResult {
     // The boards of a tournament this PC hosts follow at once
     s.tournaments.overlay_changed();
     ok(out)
+}
+
+// --- Studio › Screens: the address as a QR code, this PC's network and load, Play on TV (DLNA), the Studio
+// on this PC's own screen ---------------------------------------------------------------------------------
+
+/// The TV address and its QR code (for phones and tablets)
+pub async fn tv_qr(State(s): State<S>) -> ApiResult {
+    let url = crate::studio_network::tv_url(&lan_ip(), s.tournaments.port());
+    if url.is_empty() {
+        return Err(AppError::unavailable("This PC has no network address"));
+    }
+    // Capitals, digits and ":/." fit the QR's denser alphanumeric mode: fewer, bigger squares (/TV is
+    // served like /tv)
+    let code = url.to_uppercase();
+    let svg = qrcode::QrCode::new(code.as_bytes())
+        .map_err(|_| AppError::internal("Could not make the QR code"))?
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(200, 200)
+        .quiet_zone(true)
+        .dark_color(qrcode::render::svg::Color("#000000"))
+        .light_color(qrcode::render::svg::Color("#ffffff"))
+        .build();
+    ok(json!({"status": "ok", "url": url, "svg": svg}))
+}
+
+/// This PC: its network as the TVs see it, and the dart-detection guard of the drawn video
+pub async fn pc_status() -> ApiResult {
+    let ip = lan_ip();
+    let net = tokio::task::spawn_blocking(move || crate::studio_network::check(&ip)).await.unwrap_or(Value::Null);
+    ok(json!({"status": "ok", "network": net, "guard": crate::studio_guard::view(), "video": video_possible().await}))
+}
+
+/// The guard's level alone (the drawn page polls it to switch light mode)
+pub async fn guard_level() -> ApiResult {
+    ok(json!({"level": crate::studio_guard::level()}))
+}
+
+/// WiFi power saving off ({"reconnect": true}: reconnect now so it applies at once)
+pub async fn power_save_off(req: Req) -> ApiResult {
+    let reconnect = req.json().map(|d| d.get("reconnect") == Some(&json!(true))).unwrap_or(false);
+    let ip = lan_ip();
+    tokio::task::spawn_blocking(move || crate::studio_network::power_save_off(&ip, reconnect)).await.map_err(|e| AppError::internal(e.to_string()))?.map(ok).map_err(AppError::validation)?
+}
+
+/// The drawn video as one endless MPEG-TS stream (?h=720 for a smaller step), for TV media players and VLC
+pub async fn tv_ts(State(s): State<S>, req: Req) -> ApiResult {
+    if !video_possible().await {
+        return Err(AppError::unavailable("This PC cannot draw the Studio as video"));
+    }
+    let height = req.q("h").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1080);
+    let step = crate::studio_tv_out::step_of(height).ok_or_else(|| AppError::validation("h: 360, 540, 720 or 1080"))?;
+    let stream = crate::studio_tv_out::ts_stream(&s.video, step).await.map_err(AppError::unavailable)?;
+    let mut r = Response::new(Body::from_stream(stream));
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("video/mp2t"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // What TV media players (DLNA) look for in a live stream
+    h.insert("transferMode.dlna.org", HeaderValue::from_static("Streaming"));
+    h.insert("contentFeatures.dlna.org", HeaderValue::from_static("DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"));
+    Ok(r)
+}
+
+/// TVs with a media player on the network (searches about 3 s)
+pub async fn dlna_list() -> ApiResult {
+    let ip = lan_ip();
+    let list = tokio::task::spawn_blocking(move || crate::studio_dlna::search(&ip)).await.map_err(|e| AppError::internal(e.to_string()))?.map_err(AppError::unavailable)?;
+    ok(json!({"status": "ok", "tvs": list}))
+}
+
+/// {"id": <from the list>, "play": true|false}
+pub async fn dlna_control(State(s): State<S>, req: Req) -> ApiResult {
+    let data = req.json()?;
+    let id = get_str(&data, "id", "");
+    let play = data.get("play") != Some(&json!(false));
+    if play && !video_possible().await {
+        return Err(AppError::unavailable("This PC cannot draw the Studio as video"));
+    }
+    let url = format!("http://{}:{}/api/studio/tv.ts", lan_ip(), s.tournaments.port());
+    tokio::task::spawn_blocking(move || if play { crate::studio_dlna::play(&id, &url) } else { crate::studio_dlna::stop(&id) })
+        .await
+        .map_err(|e| AppError::internal(e.to_string()))?
+        .map_err(AppError::validation)?;
+    ok(json!({"status": "ok"}))
+}
+
+/// This PC's screens and which one shows the Studio
+pub async fn pc_screens() -> ApiResult {
+    let list = tokio::task::spawn_blocking(crate::studio_pc_screen::monitors).await.map_err(|e| AppError::internal(e.to_string()))?;
+    let mut out = crate::studio_pc_screen::view();
+    match list {
+        Ok(l) => out["monitors"] = json!(l),
+        Err(e) => {
+            out["monitors"] = json!([]);
+            out["why"] = json!(e);
+        }
+    }
+    ok(out)
+}
+
+/// {"monitor": "<id>"} shows the Studio there, {"monitor": null} closes it
+pub async fn set_pc_screen(req: Req) -> ApiResult {
+    let data = req.json()?;
+    let monitor = data.get("monitor").and_then(Value::as_str).filter(|m| !m.is_empty()).map(|m| m.chars().take(40).collect::<String>());
+    crate::studio_pc_screen::set(monitor);
+    ok(crate::studio_pc_screen::view())
 }

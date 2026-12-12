@@ -3,7 +3,8 @@
 // that step has: its parts as picture tiles (hover outlines one in the preview), and its texts, changed
 // by clicking them in the preview. Changes save by themselves; "Show on TVs" plays the step on every
 // screen. The event preset at the top keeps the look and texts with the Dashboard's, per event.
-// The broadcast itself is web/studio/live.html; it reads the same settings from /api/studio.
+// The broadcast itself is web/studio/live.html; it reads the same settings from /api/studio. TVs open /tv
+// (web/studio/start.html); Studio › Screens (studio-screens.js) shows them all.
 
 import { h } from '../core/dom.js';
 import { toast } from '../core/toast.js';
@@ -13,6 +14,7 @@ import { layoutPicker, lookPicker, partTiles, popover, section, statusDots, text
 import { presetBar } from './event-presets.js';
 import { camerasPanel, stopCameras } from './studio-cameras.js';
 import { matchPanel } from './studio-match.js';
+import { screensPanel, stopScreens } from './studio-screens.js';
 
 const $ = id => document.getElementById(id);
 
@@ -28,7 +30,8 @@ const STAGES = [
 ];
 const SETUP = [
   { id: 'look', label: 'Look', icon: 'palette', note: 'Colours of every screen' },
-  { id: 'cameras', label: 'Cameras', icon: 'video', note: 'Board and player, as the screens show them', wide: true }
+  { id: 'cameras', label: 'Cameras', icon: 'video', note: 'Board and player, as the screens show them', wide: true },
+  { id: 'screens', label: 'Screens', icon: 'tv', note: 'Where the Studio plays and how well', wide: true }
 ];
 // Moments that interrupt the live scoreboard
 const MOMENTS = [{ id: '180', label: '180', icon: 'flame' }, { id: 'bust', label: 'Bust', icon: 'x' }, { id: 'stinger', label: 'Transition', icon: 'shuffle' }];
@@ -64,6 +67,9 @@ function tvButton() {
     return h('div', { class: 'stu-tv-url' }, h('code', {}, url), copy);
   };
   btn.addEventListener('click', () => {
+    // Every open screen, QR code, Play on TV, HDMI: Studio › Screens
+    const screensBtn = h('button', { type: 'button', class: 'stu-btn', title: 'Every open screen, the QR code, Play on TV and this PC\'s screens' }, icon('tv', 14), 'Screens');
+    screensBtn.addEventListener('click', () => { document.querySelector('.stu-pop')?.remove(); page?.select('screens'); });
     const url = core.settings.output_url || `${location.origin}/studio/live`;
     // /tv picks per screen: the full page, the light page, or one video drawn by this PC (web/studio/start.html)
     const tv = core.settings.tv_url || `${location.origin}/tv`;
@@ -74,7 +80,8 @@ function tvButton() {
       address(url),
       h('div', { class: 'stu-row' },
         h('a', { class: 'stu-btn', href: '/studio/live', target: '_blank', rel: 'noopener', title: '1920×1080. Double-click it for fullscreen; add ?chroma=green for a green background.' }, icon('external', 14), 'Output'),
-        h('a', { class: 'stu-btn', href: '/studio/live?demo=1', target: '_blank', rel: 'noopener', title: 'With a made-up match, for trying looks' }, icon('external', 14), 'Demo'))));
+        h('a', { class: 'stu-btn', href: '/studio/live?demo=1', target: '_blank', rel: 'noopener', title: 'With a made-up match, for trying looks' }, icon('external', 14), 'Demo'),
+        screensBtn)));
   });
   return btn;
 }
@@ -156,6 +163,7 @@ function build(host) {
     host.classList.toggle('is-wide', !!item.wide);
     setScene(stage?.play || null, null);
     stopCameras();
+    stopScreens();
     matchView = null;
 
     const head = h('div', { class: 'stu-title', title: item.note }, icon(item.icon, 24), h('h2', {}, item.label));
@@ -179,7 +187,7 @@ function build(host) {
         section('Texts', allTexts)].filter(Boolean));
     } else {
       play('idle');
-      panel.replaceChildren(head, item.id === 'look' ? lookPicker() : camerasPanel());
+      panel.replaceChildren(head, item.id === 'look' ? lookPicker() : item.id === 'screens' ? screensPanel() : camerasPanel());
     }
   };
 
@@ -258,6 +266,7 @@ function leaveStudio() {
   page.stopPlayThrough();
   clearInterval(statusTimer);
   stopCameras();
+  stopScreens();
   page.frame.setAttribute('src', 'about:blank');
   flush().finally(endDraft);
   document.querySelector('.stu-pop')?.remove();

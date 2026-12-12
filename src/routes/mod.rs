@@ -111,7 +111,10 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
     r = r.route("/studio/tv", get(move || no_store_file(video.clone())));
     // The address for any screen: picks the Studio page or the finished video by itself
     let start = web_dir.join("studio").join("start.html");
+    let start2 = start.clone();
     r = r.route("/tv", get(move || no_store_file(start.clone())));
+    // The QR code's address is all capitals (a smaller code)
+    r = r.route("/TV", get(move || no_store_file(start2.clone())));
     let join = web_dir.join("join.html");
     let join_short = join.clone();
     r = r.route("/join", get(move || no_store_file(join.clone())));
@@ -223,6 +226,14 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
         .route("/api/studio/tv-info", get(studio_routes::tv_info))
         .route("/api/studio/hls/{height}/{file}", get(studio_routes::tv_hls))
         .route("/api/studio/tv-picture", get(studio_routes::tv_picture))
+        .route("/api/studio/tv.ts", get(studio_routes::tv_ts))
+        .route("/api/studio/tv-qr", get(studio_routes::tv_qr))
+        .route("/api/studio/pc", get(studio_routes::pc_status))
+        .route("/api/studio/guard", get(studio_routes::guard_level))
+        .route("/api/studio/network/power-save", post(studio_routes::power_save_off))
+        .route("/api/studio/dlna", get(studio_routes::dlna_list).post(studio_routes::dlna_control))
+        .route("/api/studio/pc-screen", get(studio_routes::pc_screens).post(studio_routes::set_pc_screen))
+        .route("/api/studio/outputs/switch", post(studio_routes::output_switch))
         .route("/api/studio/output-stats", post(studio_routes::output_stats))
         .route("/api/studio/outputs", get(studio_routes::outputs))
         .route("/api/studio/output-log", post(studio_routes::output_log))

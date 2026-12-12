@@ -4,7 +4,7 @@
 //   -> leg summary -> ... -> match end (winner + stats) -> idle
 // Scenes can also be cued from AutoGlow › Studio. URL options: ?demo=1 scripted match, ?chroma=green,
 // ?debug=1 camera lag readout (lagmeter.js), ?lite=1 / ?lite=0 light mode for weak TVs (lite.js),
-// ?render=1 drawn by this PC as one video (/studio/tv).
+// ?render=1 drawn by this PC as one video (/studio/tv), ?pc_screen=1 on a screen of this PC (HDMI).
 
 import './tv-compat.js';
 import { ctx, displayName, t, tn, el, sleep } from './ctx.js';
@@ -65,6 +65,22 @@ if (params.get('render') === '1') {
   $('hint').hidden = true;
   document.body.dataset.render = '1';
   document.body.appendChild(el('div', 'render-tick'));
+  // Dart detection comes first (src/studio_guard.rs): from level 1 on, the drawn page runs in light mode
+  setInterval(async () => {
+    try {
+      const { level } = await (await fetch('/api/studio/guard')).json();
+      const lite = level >= 1;
+      if (lite !== (params.get('lite') === '1')) {
+        params.set('lite', lite ? '1' : '0');
+        location.replace(`${location.pathname}?${params}`);
+      }
+    } catch { /* AutoGlow restarting */ }
+  }, 5000);
+}
+// ?pc_screen=1: full screen on a monitor of this PC (src/studio_pc_screen.rs): no hint, no pointer
+if (params.get('pc_screen') === '1') {
+  $('hint').hidden = true;
+  document.body.dataset.render = '1';
 }
 
 startLite('Studio');

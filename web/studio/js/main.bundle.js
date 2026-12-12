@@ -3130,6 +3130,41 @@ void main() {
   var EVERY_MS2 = LITE ? 2e4 : 1e4;
   var CAMERA_NAMES = { camBoard: "Board camera", camPlayer: "Player camera" };
   var page = Math.random().toString(36).slice(2, 10);
+  var params2 = new URLSearchParams(location.search);
+  var device = (() => {
+    try {
+      let id = localStorage.getItem("agTvId");
+      if (!id) {
+        id = Math.random().toString(36).slice(2, 10);
+        localStorage.setItem("agTvId", id);
+      }
+      return id;
+    } catch (e) {
+      return page;
+    }
+  })();
+  function drawRate() {
+    return new Promise((resolve) => {
+      if (document.hidden) {
+        resolve(null);
+        return;
+      }
+      const t0 = performance.now();
+      let frames = 0;
+      const done = setTimeout(() => resolve(null), 2500);
+      const count = () => {
+        frames++;
+        const ms2 = performance.now() - t0;
+        if (ms2 < 1e3) {
+          requestAnimationFrame(count);
+          return;
+        }
+        clearTimeout(done);
+        resolve(Math.round(frames * 1e3 / ms2));
+      };
+      requestAnimationFrame(count);
+    });
+  }
   var canvasPrev = /* @__PURE__ */ new WeakMap();
   async function readCamera(cam) {
     const name = CAMERA_NAMES[cam.id] || cam.id;
@@ -3170,14 +3205,24 @@ void main() {
       const stage2 = document.getElementById("stage");
       const body = {
         page,
+        device,
         cameras,
         lite: LITE,
+        mode: LITE ? "lite" : "page",
+        auto: params2.get("auto") === "1",
+        render: params2.get("render") === "1",
+        pc_screen: params2.get("pc_screen") === "1",
+        page_fps: await drawRate(),
         scene: stage2 ? stage2.dataset.scene : null,
         layout: stage2 ? stage2.dataset.layout : null,
         screen: `${innerWidth}\xD7${innerHeight}@${(window.devicePixelRatio || 1).toFixed(2)}`
       };
-      fetch("/api/studio/output-stats", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {
-      });
+      try {
+        const r = await fetch("/api/studio/output-stats", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const j = await r.json();
+        if (j.go && window.self === window.top && !body.render) location.replace(j.go);
+      } catch (e) {
+      }
     };
     setTimeout(send, 3e3);
     setInterval(send, EVERY_MS2);
@@ -3307,10 +3352,10 @@ void main() {
   }
 
   // js/main.js
-  var params2 = new URLSearchParams(location.search);
-  ctx.demo = params2.get("demo") === "1";
-  var CHROMA = params2.get("chroma") === "green";
-  var EDIT = ctx.demo ? params2.get("edit") || "" : "";
+  var params3 = new URLSearchParams(location.search);
+  ctx.demo = params3.get("demo") === "1";
+  var CHROMA = params3.get("chroma") === "green";
+  var EDIT = ctx.demo ? params3.get("edit") || "" : "";
   var POLL_MS = 400;
   var SETTINGS_MS = 5e3;
   var IDLE_AFTER_MS = 4e3;
@@ -3340,14 +3385,29 @@ void main() {
   if (window.self !== window.top) $4("hint").hidden = true;
   setTimeout(() => $4("hint").classList.add("gone"), 4e3);
   if (CHROMA) document.body.dataset.chroma = "green";
-  if (params2.get("render") === "1") {
+  if (params3.get("render") === "1") {
     $4("hint").hidden = true;
     document.body.dataset.render = "1";
     document.body.appendChild(el("div", "render-tick"));
+    setInterval(async () => {
+      try {
+        const { level: level2 } = await (await fetch("/api/studio/guard")).json();
+        const lite = level2 >= 1;
+        if (lite !== (params3.get("lite") === "1")) {
+          params3.set("lite", lite ? "1" : "0");
+          location.replace(`${location.pathname}?${params3}`);
+        }
+      } catch (e) {
+      }
+    }, 5e3);
+  }
+  if (params3.get("pc_screen") === "1") {
+    $4("hint").hidden = true;
+    document.body.dataset.render = "1";
   }
   startLite("Studio");
   initCameras($4("cams"), $4("blur"));
-  if (params2.get("debug") === "1") startLagMeter();
+  if (params3.get("debug") === "1") startLagMeter();
   if (!EDIT) startOutputStats();
   var miniBoard = new MiniBoard($4("miniBoard"));
   var demoFeed = ctx.demo ? new DemoFeed() : null;

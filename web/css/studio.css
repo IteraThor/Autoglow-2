@@ -294,6 +294,48 @@ details[open] > summary .stu-chev { transform: rotate(90deg); }
 .studio-badge.ok { color: var(--status-success); }
 .studio-badge.bad { color: var(--status-danger); }
 
+/* --- Screens: where the Studio plays and how well (web/js/features/studio-screens.js) --------------- */
+.scr-panel { display: flex; flex-direction: column; gap: 22px; }
+.scr-open { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.scr-qr { width: 132px; height: 132px; flex: none; border-radius: 10px; overflow: hidden; background: #fff; }
+.scr-qr svg { width: 100%; height: 100%; display: block; }
+.scr-open-text { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 8px; }
+.scr-why { color: var(--text-muted); font-size: 12px; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.scr-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.scr-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--bg-card); border: 1px solid var(--st-line); }
+.scr-row > .stu-icon { color: var(--text-secondary); flex: none; }
+.scr-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--status-success); }
+.scr-row[data-state="poor"] .scr-dot { background: var(--status-warning); }
+.scr-row[data-state="bad"] .scr-dot { background: var(--status-danger); animation: stu-pulse 1.8s infinite; }
+.scr-row[data-state="gone"] { opacity: .55; }
+.scr-row[data-state="gone"] .scr-dot { background: var(--text-muted); }
+.scr-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.scr-name b { font-weight: 600; color: var(--text-primary); }
+.scr-name b small { font-weight: 400; color: var(--text-muted); margin-left: 2px; font-size: 12px; }
+.scr-name span { color: var(--text-secondary); }
+.scr-name em { font-style: normal; color: var(--text-primary); }
+.scr-name > small { color: var(--text-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-name .scr-wait { color: var(--status-warning); }
+.scr-ctl { display: flex; gap: 6px; align-items: center; flex: none; }
+.scr-empty { display: flex; align-items: center; gap: 10px; padding: 14px; color: var(--text-muted); border: 1px dashed var(--st-line); border-radius: 10px; font-size: 13px; }
+.scr-issues { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.scr-issue { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; font-size: 11.5px; background: color-mix(in srgb, var(--status-warning) 16%, transparent); color: var(--text-primary); }
+.scr-monitors { display: flex; gap: 10px; flex-wrap: wrap; }
+.scr-monitor { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 150px; padding: 10px; border-radius: 10px; border: 1px solid var(--st-line); background: var(--bg-card); color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; transition: border-color var(--st-fast, .16s), transform var(--st-fast, .16s); }
+.scr-monitor:hover { border-color: var(--accent-primary); }
+.scr-monitor:active { transform: scale(.97); }
+.scr-monitor-pic { width: 100%; max-height: 84px; display: grid; place-items: center; border-radius: 6px; background: var(--bg-input); color: var(--text-muted); border: 2px solid var(--st-line); }
+.scr-monitor.is-on .scr-monitor-pic { border-color: var(--accent-primary); color: var(--accent-bright); background: color-mix(in srgb, var(--accent-primary) 18%, var(--bg-input)); }
+.scr-monitor small { color: var(--text-muted); font-size: 11px; }
+.stu-btn.is-busy { opacity: .6; pointer-events: none; }
+.scr-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.scr-table td { padding: 6px 8px; border-top: 1px solid var(--st-line); color: var(--text-secondary); }
+.scr-table td:first-child { color: var(--text-primary); }
+@media (max-width: 640px) {
+  .scr-row { flex-wrap: wrap; }
+  .scr-ctl { width: 100%; justify-content: flex-end; }
+}
+
 /* --- Cameras: live picture to frame by hand, tools folded under it ------------------------------- */
 .stu-cameras { display: flex; flex-direction: column; gap: 14px; }
 .stu-cams { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }

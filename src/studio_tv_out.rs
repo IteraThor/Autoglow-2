@@ -281,6 +281,52 @@ async fn serve(out: &Arc<Out>, video: &Arc<VideoHub>) -> Result<(), String> {
     }
 }
 
+/// The drawn video as one endless MPEG-TS stream (GET /api/studio/tv.ts): for a TV's own media player
+/// (Play on TV, studio_dlna.rs), VLC or any player that opens a network address. One ffmpeg per viewer
+/// repackages the render's H.264; it stops when the viewer goes (its pipe closes).
+pub async fn ts_stream(video: &Arc<VideoHub>, step: usize) -> Result<impl futures_util::Stream<Item = Result<bytes::Bytes, std::io::Error>>, String> {
+    let cam = video.render(step);
+    let mut viewer = cam.add_viewer();
+    if !cam.wait_ready(START_TIMEOUT.as_secs_f64()).await {
+        let e = cam.init_codec().2;
+        video.release(&cam, &viewer);
+        return Err(if e.is_empty() { "The video did not start".into() } else { e });
+    }
+    let args = "-hide_banner -loglevel error -use_wallclock_as_timestamps 1 -f h264 -i pipe:0 -map 0:v -c copy -f mpegts -mpegts_flags +resend_headers -muxdelay 0 pipe:1";
+    let mut child = match tokio::process::Command::new("ffmpeg").args(args.split(' ')).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            video.release(&cam, &viewer);
+            return Err(format!("ffmpeg not started: {}", e));
+        }
+    };
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let video = Arc::clone(video);
+    tokio::spawn(async move {
+        // Feeds ffmpeg until the viewer is gone (ffmpeg ends on its closed pipe) or the video stops
+        while let Some(Some(f)) = viewer.rx.recv().await {
+            let Some((frame, _)) = crate::studio_webrtc::annex_b(&f) else { continue };
+            if stdin.write_all(&frame).await.is_err() {
+                break;
+            }
+        }
+        video.release(&cam, &viewer);
+        drop(child);
+        info!("Studio video {}p stream: viewer gone", LADDER[step].height);
+    });
+    Ok(futures_util::stream::unfold(stdout, |mut so| async move {
+        let mut buf = vec![0u8; 64 * 1024];
+        match so.read(&mut buf).await {
+            Ok(n) if n > 0 => {
+                buf.truncate(n);
+                Some((Ok(bytes::Bytes::from(buf)), so))
+            }
+            _ => None,
+        }
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

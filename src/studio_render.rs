@@ -30,11 +30,11 @@ const GOP: u32 = 30;
 const STOP_AFTER: Duration = Duration::from_secs(30);
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 
-fn chromium() -> Option<&'static str> {
+pub(crate) fn chromium() -> Option<&'static str> {
     ["chromium-browser", "chromium", "google-chrome-stable", "google-chrome"].into_iter().find(|b| which(b))
 }
 
-fn which(bin: &str) -> bool {
+pub(crate) fn which(bin: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
 }
 
@@ -51,13 +51,13 @@ pub fn available() -> bool {
     })
 }
 
-fn port() -> u16 {
+pub(crate) fn port() -> u16 {
     std::env::var("AUTOGLOW_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080)
 }
 
 /// Children stop with AutoGlow, even when it is killed (Linux; the render only runs there)
 #[cfg(target_os = "linux")]
-fn die_with_parent(cmd: &mut Command) -> &mut Command {
+pub(crate) fn die_with_parent(cmd: &mut Command) -> &mut Command {
     // SAFETY: prctl is async-signal-safe; nothing else runs between fork and exec
     unsafe {
         cmd.pre_exec(|| {
@@ -68,7 +68,7 @@ fn die_with_parent(cmd: &mut Command) -> &mut Command {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn die_with_parent(cmd: &mut Command) -> &mut Command {
+pub(crate) fn die_with_parent(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
@@ -85,6 +85,12 @@ struct Shared {
 }
 
 static SHARED: Mutex<Shared> = Mutex::const_new(Shared { desktop: None, users: 0, gen: 0 });
+/// Whether the hidden desktop runs now (studio_guard.rs watches the PC only then)
+static DRAWING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn drawing() -> bool {
+    DRAWING.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// One encoder's hold on the desktop; dropping it lets the desktop stop after STOP_AFTER
 pub struct DesktopUse;
@@ -103,6 +109,7 @@ impl Drop for DesktopUse {
             tokio::time::sleep(STOP_AFTER).await;
             let mut s = SHARED.lock().await;
             if s.users == 0 && s.gen == gen && s.desktop.take().is_some() {
+                DRAWING.store(false, std::sync::atomic::Ordering::Relaxed);
                 info!("Studio video: hidden desktop stopped");
             }
         });
@@ -165,12 +172,13 @@ async fn acquire() -> Result<DesktopUse, String> {
     .map_err(|e| format!("Chromium not started: {}", e))?;
     info!("Studio video: hidden desktop started ({}x{})", WIDTH, HEIGHT);
     s.desktop = Some(Desktop { weston, _browser: browser });
+    DRAWING.store(true, std::sync::atomic::Ordering::Relaxed);
     Ok(use_)
 }
 
 /// Chromium offers to translate the page (an English page on a German PC) with a bubble over the
 /// picture; the switch for it lives in the profile's preferences
-fn no_translate_offer(profile: &std::path::Path) {
+pub(crate) fn no_translate_offer(profile: &std::path::Path) {
     let path = profile.join("Default").join("Preferences");
     let mut prefs: serde_json::Value = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| serde_json::json!({}));
     if prefs.pointer("/translate/enabled") == Some(&serde_json::Value::Bool(false)) {

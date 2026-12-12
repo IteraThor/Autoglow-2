@@ -32,6 +32,22 @@ AutoGlow receives live game events from the **AutoGlow Bridge** extension while 
 
 The icon shows **ON** while AutoGlow receives the game. The extension only reads the data the Autodarts page already gets. It never sends anything to Autodarts and never reads your login.
 
+## Studio on TVs and other screens
+Open **`http://<this PC>/tv`** on any screen, or scan the QR code in **Studio › Screens**. It picks what the screen can play and remembers it: the full page (PCs, phones, new TVs), a lighter page, or one video drawn by this PC (any TV that plays video). **Studio › Screens** shows every open screen as green, yellow or red and switches a screen's mode without its remote.
+
+| Screen | Gets |
+|---|---|
+| PC, Mac, phone, tablet | Full page |
+| Smart TV from about 2018 on | Video (WebRTC), else the light page |
+| Older smart TV, old tablet | Video (HLS) or still pictures |
+| TV without a usable browser | **Play on TV** (its own media player, DLNA), or HDMI from this PC |
+| Always works | An HDMI cable from this PC: Screens › This PC's screens |
+
+* **Short address:** the installer lets AutoGlow use port 80 and opens it in the firewall, so the address has no `:8080`.
+* **Network:** a cable for this PC is best; on WiFi use 5 GHz. The installer turns WiFi power saving off (it makes TVs stutter).
+* **Dart detection comes first:** while this PC draws the video, it eases off by itself when Autodarts falls behind.
+* **Testing old TV browsers:** `tests/old-browsers.sh` opens `/tv` in old Chromium versions with TV user agents.
+
 ## Updating
 ```bash
 bash ~/autoglow/install.sh

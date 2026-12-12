@@ -492,6 +492,10 @@ async fn run(mut rtc: Rtc, sockets: Vec<Arc<UdpSocket>>, source: Source, first: 
                     }
                 }
                 let mut target = size.max(net);
+                if source.render {
+                    // Autodarts' dart detection comes first (studio_guard.rs)
+                    target = target.max(crate::studio_guard::min_step());
+                }
                 if let Some((step, at)) = failed {
                     if step == target && at.elapsed() < FAILED_COOLDOWN {
                         target = cur.step;

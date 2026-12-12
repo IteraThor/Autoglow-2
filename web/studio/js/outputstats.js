@@ -8,6 +8,34 @@ import { LITE } from './lite.js';
 const EVERY_MS = LITE ? 20000 : 10000;
 export const CAMERA_NAMES = { camBoard: 'Board camera', camPlayer: 'Player camera' };
 const page = Math.random().toString(36).slice(2, 10);
+const params = new URLSearchParams(location.search);
+// This screen's id across page loads (the same as /tv and /studio/tv use): Studio › Screens switches its
+// mode by it
+const device = (() => {
+  try {
+    let id = localStorage.getItem('agTvId');
+    if (!id) { id = Math.random().toString(36).slice(2, 10); localStorage.setItem('agTvId', id); }
+    return id;
+  } catch { return page; }
+})();
+
+// How smoothly this screen draws: frames in one second (null when hidden: a hidden page draws nothing)
+function drawRate() {
+  return new Promise(resolve => {
+    if (document.hidden) { resolve(null); return; }
+    const t0 = performance.now();
+    let frames = 0;
+    const done = setTimeout(() => resolve(null), 2500);
+    const count = () => {
+      frames++;
+      const ms = performance.now() - t0;
+      if (ms < 1000) { requestAnimationFrame(count); return; }
+      clearTimeout(done);
+      resolve(Math.round(frames * 1000 / ms));
+    };
+    requestAnimationFrame(count);
+  });
+}
 const canvasPrev = new WeakMap();
 
 // One camera box: how its picture arrives (webrtc, h264, mjpeg or other), size, fps, data, loss
@@ -46,12 +74,21 @@ export function startOutputStats() {
     }
     const stage = document.getElementById('stage');
     const body = {
-      page, cameras, lite: LITE,
+      page, device, cameras, lite: LITE, mode: LITE ? 'lite' : 'page',
+      auto: params.get('auto') === '1',
+      render: params.get('render') === '1',
+      pc_screen: params.get('pc_screen') === '1',
+      page_fps: await drawRate(),
       scene: stage ? stage.dataset.scene : null,
       layout: stage ? stage.dataset.layout : null,
       screen: `${innerWidth}×${innerHeight}@${(window.devicePixelRatio || 1).toFixed(2)}`
     };
-    fetch('/api/studio/output-stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+    try {
+      const r = await fetch('/api/studio/output-stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json();
+      // Switched in Studio › Screens: /tv opens the chosen mode and keeps it for this screen
+      if (j.go && window.self === window.top && !body.render) location.replace(j.go);
+    } catch { /* AutoGlow restarting */ }
   };
   setTimeout(send, 3000);
   setInterval(send, EVERY_MS);

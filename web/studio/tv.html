@@ -36,6 +36,14 @@
     if (debug) info.style.display = '';
     var probe = document.createElement('video');
 
+    // This screen's id across page loads (Studio › Screens switches its mode by it)
+    var device = (function () {
+      try {
+        var id = localStorage.getItem('agTvId');
+        if (!id) { id = Math.random().toString(36).slice(2, 10); localStorage.setItem('agTvId', id); }
+        return id;
+      } catch (e) { return ''; }
+    })();
     function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
     function save(r) { try { localStorage.setItem(KEY, JSON.stringify(r)); } catch (e) {} }
     function canPlay(t) { try { return !!probe.canPlayType && probe.canPlayType(t) !== ''; } catch (e) { return false; } }
@@ -108,11 +116,14 @@
       report: function (st) {
         st.name = 'Studio video';
         st.kind = st.kind || way;
-        var body = { page: tv.page, scene: 'video', screen: window.innerWidth + '×' + window.innerHeight + '@' + (window.devicePixelRatio || 1).toFixed(2), cameras: [st] };
+        var body = { page: tv.page, device: device || tv.page, mode: 'video', via: way, auto: q.auto === '1', scene: 'video',
+          screen: window.innerWidth + '×' + window.innerHeight + '@' + (window.devicePixelRatio || 1).toFixed(2), cameras: [st] };
         try {
           var x = new XMLHttpRequest();
           x.open('POST', '/api/studio/output-stats');
           x.setRequestHeader('Content-Type', 'application/json');
+          // Switched in Studio › Screens: /tv opens the chosen mode and keeps it for this screen
+          x.onload = function () { try { var j = JSON.parse(x.responseText); if (j.go) location.replace(j.go); } catch (e) {} };
           x.send(JSON.stringify(body));
         } catch (e) {}
       },

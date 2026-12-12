@@ -39,6 +39,10 @@ mod studio;
 mod studio_autotune;
 mod studio_camera;
 mod studio_darts;
+mod studio_dlna;
+mod studio_guard;
+mod studio_network;
+mod studio_pc_screen;
 mod studio_render;
 mod studio_tv_out;
 mod studio_video;
@@ -302,6 +306,9 @@ async fn run() {
         club,
     });
     tokio::spawn(player_camera::run(Arc::clone(&state)));
+    // Studio video: dart detection comes first; the Studio on this PC's own screen (HDMI), when chosen
+    studio_guard::spawn();
+    studio_pc_screen::spawn(storage::data_dir(&config_path));
     let app = server::build_router(Arc::clone(&state)).into_make_service_with_connect_info::<SocketAddr>();
 
     let v4 = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
@@ -323,6 +330,19 @@ async fn run() {
             tokio::net::TcpListener::from_std(s.into())
         })
     };
+    // Also port 80 where allowed (install.sh gives the service CAP_NET_BIND_SERVICE): TVs then open
+    // http://<ip>/tv without a port
+    if port != 80 {
+        match tokio::net::TcpListener::bind(("0.0.0.0", 80)).await {
+            Ok(l80) => {
+                studio_network::PORT80.store(true, std::sync::atomic::Ordering::Relaxed);
+                info!("Also listening on port 80 (http://<this PC>/tv)");
+                let app80 = app.clone();
+                tokio::spawn(async move { axum::serve(l80, app80).with_graceful_shutdown(shutdown_signal()).await });
+            }
+            Err(e) => info!("Port 80 not used ({}): TVs open the address with :{}", e, port),
+        }
+    }
     let mdns = tokio::task::spawn_blocking(move || register_mdns(port)).await.ok().flatten();
     info!("AutoGlow 2 v{} Web Server running at http://localhost:{}", VERSION, port);
     info!("LED engine: Rust (steady 50 FPS on its own thread)");

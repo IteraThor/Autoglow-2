@@ -192,6 +192,22 @@ if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" != "Disabled" ]; t
     fi
 fi
 
+# TVs: the short address http://<ip>/tv (port 80, besides 8080) through the firewall
+if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    echo "--> Opening ports 80 and 8080 in the firewall (TVs, phones)..."
+    firewall-cmd --permanent --add-service=http >/dev/null 2>&1 || true
+    firewall-cmd --permanent --add-port=8080/tcp >/dev/null 2>&1 || true
+    firewall-cmd --reload >/dev/null 2>&1 || true
+fi
+
+# WiFi power saving makes the PC answer TVs late (stutter): off for every WiFi connection that does not
+# set it itself. Applies from the next WiFi connect.
+if [ -d /etc/NetworkManager/conf.d ]; then
+    printf '[connection]\n# AutoGlow: TVs stutter when the PC saves power on WiFi\nwifi.powersave = 2\n' \
+        > /etc/NetworkManager/conf.d/90-autoglow-wifi-powersave.conf
+    nmcli general reload conf >/dev/null 2>&1 || true
+fi
+
 cat > "$SERVICE" << EOL
 [Unit]
 Description=AutoGlow 2 Server & Autodarts WLED Engine
@@ -204,6 +220,8 @@ WorkingDirectory=$DIR
 ExecStart=$DIR/autoglow
 Restart=always
 RestartSec=5
+# Port 80 too, so TVs open http://<ip>/tv without a port
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 
 [Install]
 WantedBy=multi-user.target
