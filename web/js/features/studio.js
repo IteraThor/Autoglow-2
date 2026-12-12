@@ -65,13 +65,13 @@ function tvButton() {
   };
   btn.addEventListener('click', () => {
     const url = core.settings.output_url || `${location.origin}/studio/live`;
-    // The same drawn by this PC as one video (src/studio_render.rs), when it can
-    const video = core.settings.video_url;
+    // /tv picks per screen: the full page, the light page, or one video drawn by this PC (web/studio/start.html)
+    const tv = core.settings.tv_url || `${location.origin}/tv`;
     popover(btn, h('div', { class: 'stu-tv' },
-      h('span', { class: 'stu-h' }, 'Open this on the TV or in OBS'),
+      h('span', { class: 'stu-h', title: 'Each TV gets what it can play: the full page, a lighter page, or one video drawn by this PC. It remembers what worked.' }, 'Open this on a TV'),
+      address(tv),
+      h('span', { class: 'stu-h' }, 'In OBS or on a PC'),
       address(url),
-      video ? h('span', { class: 'stu-h', title: 'This PC draws the Studio and sends it as one video: smooth on old or slow TVs, but it uses more of this PC' }, 'Weak TV: as one video') : null,
-      video ? address(video) : null,
       h('div', { class: 'stu-row' },
         h('a', { class: 'stu-btn', href: '/studio/live', target: '_blank', rel: 'noopener', title: '1920×1080. Double-click it for fullscreen; add ?chroma=green for a green background.' }, icon('external', 14), 'Output'),
         h('a', { class: 'stu-btn', href: '/studio/live?demo=1', target: '_blank', rel: 'noopener', title: 'With a made-up match, for trying looks' }, icon('external', 14), 'Demo'))));

@@ -86,16 +86,23 @@
 
   <div class="hint" id="hint">Double-click for fullscreen</div>
   <!-- One plain script built for old TV browsers (Chrome 56+); build-tv.sh makes it from js/main.js -->
-  <script src="/studio/js/main.bundle.js?v=13"></script>
+  <script src="/studio/js/main.bundle.js?v=14"></script>
   <script>
-    // If the script did not start, say so on the screen instead of a blank background
-    setTimeout(function () {
+    // If the script did not start, say so on the screen instead of a blank background. Opened from /tv
+    // (?auto=1): back there, which plays the Studio as a video instead (an error at once, else after 30 s)
+    function notStarted(last) {
       if (window.__started) return;
+      if (/[?&]auto=1/.test(location.search) && window.self === window.top) {
+        if (window.__err || last) { location.replace('/tv?failed=script' + (/[?&]debug=1/.test(location.search) ? '&debug=1' : '')); return; }
+        setTimeout(function () { notStarted(true); }, 20000);
+        return;
+      }
       var v = /Chrom(?:e|ium)\/(\d+)/.exec(navigator.userAgent), d = document.createElement('div');
       d.style.cssText = 'position:fixed;left:0;right:0;top:0;padding:2em 3em;font:600 28px sans-serif;color:#fff;background:#b91c1c;z-index:99;text-transform:none';
       d.innerHTML = 'The Studio did not start on this TV.<br><small style="font-size:18px;font-weight:500">Browser: Chrome ' + (v ? v[1] : '?') + ' · script started: ' + (window.__started ? 'yes' : 'no') + ' · ' + (window.__err || 'no error reported') + '</small>';
       document.body.appendChild(d);
-    }, 10000);
+    }
+    setTimeout(function () { notStarted(false); }, 10000);
   </script>
 </body>
 </html>

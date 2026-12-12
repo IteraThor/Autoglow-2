@@ -10,7 +10,6 @@
   // js/webrtc.js
   var FIRST_FRAME_MS = 12e3;
   var LOST_MS = 4e3;
-  var webrtcSupported = () => typeof RTCPeerConnection !== "undefined";
   function createWebrtcCamera(url, { need = 1080, onError, onEnded } = {}) {
     const video2 = el("video", "cam-rtc");
     video2.muted = true;
@@ -167,11 +166,9 @@
   }
 
   // js/tv-video.js
-  var params = new URLSearchParams(location.search);
-  var DEBUG = params.get("debug") === "1";
+  var tv = window.agTv;
   var info = document.getElementById("info");
   var lines = () => Math.round(window.innerHeight * (window.devicePixelRatio || 1));
-  var fallback = () => location.replace(`/studio/live${location.search}`);
   var video = null;
   var failures = 0;
   function connect() {
@@ -179,38 +176,31 @@
     video = createWebrtcCamera("/api/studio/webrtc?render=1", {
       need: lines(),
       onError: (message, status) => {
-        if (status === 0 || status === 503 || ++failures >= 3) fallback();
+        if (tv.debug) info.textContent = message;
+        if (status === 0 || status === 503 || ++failures >= 3) tv.failed("webrtc", message);
         else setTimeout(connect, 3e3);
-        if (DEBUG) info.textContent = message;
       },
       onEnded: () => setTimeout(connect, 1e3)
     });
     video.addEventListener("loadeddata", () => {
       failures = 0;
+      tv.playing();
     });
-    document.body.appendChild(video);
+    tv.place(video);
   }
-  if (!webrtcSupported()) fallback();
-  else {
-    connect();
-    let resized = 0;
-    window.addEventListener("resize", () => {
-      clearTimeout(resized);
-      resized = setTimeout(() => video && video.setNeed && video.setNeed(lines()), 400);
-    });
-    const page = Math.random().toString(36).slice(2, 10);
-    let ticks = 0;
-    setInterval(async () => {
-      const st = video && video.rtcStats ? await video.rtcStats() : null;
-      if (!st) return;
-      const n = (v) => v == null ? "\u2013" : v;
-      if (DEBUG) info.textContent = `Video ${n(st.size)}  ${n(st.fps)} fps  ${n(st.kbps)} kbit/s
+  connect();
+  var resized = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(resized);
+    resized = setTimeout(() => video && video.setNeed && video.setNeed(lines()), 400);
+  });
+  var ticks = 0;
+  setInterval(async () => {
+    const st = video && video.rtcStats ? await video.rtcStats() : null;
+    if (!st) return;
+    const n = (v) => v == null ? "\u2013" : v;
+    if (tv.debug) info.textContent = `WebRTC ${n(st.size)}  ${n(st.fps)} fps  ${n(st.kbps)} kbit/s
 loss ${n(st.loss)} %  buffer ${n(st.buffer_ms)} ms  freezes ${n(st.freezes)}`;
-      if (++ticks % 5 === 0) {
-        const body = { page, scene: "video", screen: `${innerWidth}\xD7${innerHeight}@${(window.devicePixelRatio || 1).toFixed(2)}`, cameras: [Object.assign({ name: "Studio video" }, st)] };
-        fetch("/api/studio/output-stats", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {
-        });
-      }
-    }, 2e3);
-  }
+    if (++ticks % 5 === 0) tv.report(st);
+  }, 2e3);
 })();

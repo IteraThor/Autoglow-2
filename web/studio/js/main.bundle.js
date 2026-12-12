@@ -153,14 +153,17 @@
 
   // js/lite.js
   var TV = /web0s|webos|netcast|tizen|smart-?tv|hbbtv|bravia|viera|vidaa|android ?tv|google ?tv|\baft[a-z0-9]+\b|crkey|roku/i;
-  var asked = new URLSearchParams(location.search).get("lite");
+  var params = new URLSearchParams(location.search);
+  var asked = params.get("lite");
   var LITE = asked === "1" || asked !== "0" && TV.test(navigator.userAgent);
+  var AUTO = params.get("auto") === "1" && window.self === window.top;
   var MIN_FPS = 18;
   var SAMPLE_MS = 3e3;
   var EVERY_MS = 1e4;
   function startLite(page2) {
     if (LITE) document.documentElement.classList.add("lite");
-    if (LITE || asked === "0" || window.self !== window.top) return;
+    if (AUTO) tellTv();
+    if (!AUTO && (LITE || asked === "0" || window.self !== window.top)) return;
     let slow = 0;
     const sample = () => {
       if (document.hidden) {
@@ -189,6 +192,10 @@
           return;
         }
         const go = () => {
+          if (AUTO) {
+            location.replace(`/tv?failed=${LITE ? "lite" : "page"}${params.get("debug") ? "&debug=1" : ""}`);
+            return;
+          }
           const q = new URLSearchParams(location.search);
           q.set("lite", "1");
           location.replace(`${location.pathname}?${q}`);
@@ -196,12 +203,29 @@
         fetch("/api/studio/output-log", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ camera: page2, message: `Too slow here (${fps.toFixed(1)} fps): light mode`, secure: window.isSecureContext, webcodecs: typeof VideoDecoder !== "undefined" })
+          body: JSON.stringify({ camera: page2, message: `Too slow here (${fps.toFixed(1)} fps): ${AUTO ? LITE ? "the video next" : "trying the light page" : "light mode"}`, secure: window.isSecureContext, webcodecs: typeof VideoDecoder !== "undefined" })
         }).then(go, go);
       };
       requestAnimationFrame(count);
     };
     setTimeout(sample, 1500);
+  }
+  function tellTv() {
+    const update = (change) => {
+      try {
+        const r = JSON.parse(localStorage.getItem("agTv")) || {};
+        change(r);
+        localStorage.setItem("agTv", JSON.stringify(r));
+      } catch (e) {
+      }
+    };
+    setInterval(() => update((r) => {
+      r.alive = Date.now();
+    }), 1e4);
+    setTimeout(() => update((r) => {
+      r.mode = LITE ? "lite" : "page";
+      r.ok = true;
+    }), 45e3);
   }
 
   // js/livecam.js
@@ -3283,10 +3307,10 @@ void main() {
   }
 
   // js/main.js
-  var params = new URLSearchParams(location.search);
-  ctx.demo = params.get("demo") === "1";
-  var CHROMA = params.get("chroma") === "green";
-  var EDIT = ctx.demo ? params.get("edit") || "" : "";
+  var params2 = new URLSearchParams(location.search);
+  ctx.demo = params2.get("demo") === "1";
+  var CHROMA = params2.get("chroma") === "green";
+  var EDIT = ctx.demo ? params2.get("edit") || "" : "";
   var POLL_MS = 400;
   var SETTINGS_MS = 5e3;
   var IDLE_AFTER_MS = 4e3;
@@ -3296,12 +3320,17 @@ void main() {
   var TIE_SHOW_MS = 3500;
   var $4 = (id) => document.getElementById(id);
   var stage = $4("stage");
+  var fitted = "";
   function fit() {
+    fitted = `${innerWidth}x${innerHeight}`;
     const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
     stage.style.transform = `translate(${(innerWidth - 1920 * scale) / 2}px, ${(innerHeight - 1080 * scale) / 2}px) scale(${scale})`;
   }
   addEventListener("resize", fit);
   fit();
+  setInterval(() => {
+    if (`${innerWidth}x${innerHeight}` !== fitted) fit();
+  }, 1e3);
   document.addEventListener("dblclick", () => {
     if (EDIT) return;
     if (document.fullscreenElement) document.exitFullscreen();
@@ -3311,14 +3340,14 @@ void main() {
   if (window.self !== window.top) $4("hint").hidden = true;
   setTimeout(() => $4("hint").classList.add("gone"), 4e3);
   if (CHROMA) document.body.dataset.chroma = "green";
-  if (params.get("render") === "1") {
+  if (params2.get("render") === "1") {
     $4("hint").hidden = true;
     document.body.dataset.render = "1";
     document.body.appendChild(el("div", "render-tick"));
   }
   startLite("Studio");
   initCameras($4("cams"), $4("blur"));
-  if (params.get("debug") === "1") startLagMeter();
+  if (params2.get("debug") === "1") startLagMeter();
   if (!EDIT) startOutputStats();
   var miniBoard = new MiniBoard($4("miniBoard"));
   var demoFeed = ctx.demo ? new DemoFeed() : null;

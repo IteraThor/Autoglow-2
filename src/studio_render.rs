@@ -23,8 +23,9 @@ const SOCKET: &str = "autoglow-studio-render";
 const WESTON_OUT: &str = "weston.pipewire:output_1";
 const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1080;
-/// Keyframe every 2 s: a TV that joins waits at most this long (the page sends 30 frames a second)
-const GOP: u32 = 60;
+/// Keyframe every second: a TV that joins waits at most this long, and HLS cuts 1 s segments (the page
+/// sends 30 frames a second)
+const GOP: u32 = 30;
 /// The desktop stays this long after its last encoder (a TV reloading the page does not restart it)
 const STOP_AFTER: Duration = Duration::from_secs(30);
 const START_TIMEOUT: Duration = Duration::from_secs(15);
@@ -145,6 +146,7 @@ async fn acquire() -> Result<DesktopUse, String> {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let profile = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join(".cache/autoglow/studio-render");
+    no_translate_offer(&profile);
     let url = format!("http://127.0.0.1:{}/studio/live?render=1&lite=0", port());
     let browser = die_with_parent(
         Command::new(chromium().ok_or("No Chromium")?)
@@ -164,6 +166,22 @@ async fn acquire() -> Result<DesktopUse, String> {
     info!("Studio video: hidden desktop started ({}x{})", WIDTH, HEIGHT);
     s.desktop = Some(Desktop { weston, _browser: browser });
     Ok(use_)
+}
+
+/// Chromium offers to translate the page (an English page on a German PC) with a bubble over the
+/// picture; the switch for it lives in the profile's preferences
+fn no_translate_offer(profile: &std::path::Path) {
+    let path = profile.join("Default").join("Preferences");
+    let mut prefs: serde_json::Value = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| serde_json::json!({}));
+    if prefs.pointer("/translate/enabled") == Some(&serde_json::Value::Bool(false)) {
+        return;
+    }
+    if !prefs.is_object() {
+        prefs = serde_json::json!({});
+    }
+    prefs["translate"] = serde_json::json!({"enabled": false});
+    let _ = std::fs::create_dir_all(path.parent().unwrap());
+    let _ = std::fs::write(&path, prefs.to_string());
 }
 
 // --- One step's encoder ---------------------------------------------------------------------------------

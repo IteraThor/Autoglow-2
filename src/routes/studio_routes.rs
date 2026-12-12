@@ -44,9 +44,8 @@ pub async fn get_studio(State(s): State<S>, req: Req) -> ApiResult {
     let ip = lan_ip();
     let port = req.header("host").and_then(|h| h.rsplit_once(':')).and_then(|(_, p)| p.parse::<u16>().ok()).unwrap_or(80);
     out.insert("output_url".into(), json!(if ip.is_empty() { String::new() } else { format!("http://{}:{}/studio/live", ip, port) }));
-    // The same as one finished video drawn by this PC, for weak TVs (empty when this PC cannot)
-    let render = tokio::task::spawn_blocking(crate::studio_render::available).await.unwrap_or(false);
-    out.insert("video_url".into(), json!(if ip.is_empty() || !render { String::new() } else { format!("http://{}:{}/studio/tv", ip, port) }));
+    // The address for any screen: /tv picks the page or the finished video by itself
+    out.insert("tv_url".into(), json!(if ip.is_empty() { String::new() } else { format!("http://{}:{}/tv", ip, port) }));
     let h264 = tokio::task::spawn_blocking(crate::studio_video::encoder_available).await.unwrap_or(false);
     out.insert("h264_cameras".into(), json!(h264));
     out.extend(studio::text_info());
@@ -691,6 +690,55 @@ pub async fn camera_webrtc(State(s): State<S>, req: Req) -> ApiResult {
     }
 }
 
+// --- The finished video for screens without WebRTC (src/studio_tv_out.rs) -------------------------------
+async fn video_possible() -> bool {
+    tokio::task::spawn_blocking(crate::studio_render::available).await.unwrap_or(false)
+}
+
+/// What the start page /tv needs to know: whether this PC can send the finished video
+pub async fn tv_info() -> ApiResult {
+    ok(json!({"status": "ok", "video": video_possible().await}))
+}
+
+/// HLS of the finished video: /api/studio/hls/<height>/ts.m3u8 (MPEG-TS) or mp4.m3u8 (fMP4) and their files
+pub async fn tv_hls(State(s): State<S>, Path((height, file)): Path<(u32, String)>) -> ApiResult {
+    let step = crate::studio_tv_out::step_of(height).ok_or_else(|| AppError::not_found("No such picture height"))?;
+    if !video_possible().await {
+        return Err(AppError::unavailable("This PC cannot draw the Studio as video"));
+    }
+    let out = crate::studio_tv_out::get(&s.video, crate::studio_tv_out::Kind::Hls, step);
+    let Some(bytes) = out.hls_file(&file).await else {
+        let e = out.error();
+        return Err(if file.ends_with(".m3u8") { AppError::unavailable(if e.is_empty() { "The video did not start".to_string() } else { e }) } else { AppError::not_found("No such segment") });
+    };
+    let kind = match file.rsplit('.').next() {
+        Some("m3u8") => "application/vnd.apple.mpegurl",
+        Some("ts") => "video/mp2t",
+        _ => "video/mp4",
+    };
+    let mut r = Response::new(Body::from(bytes));
+    r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(if file.ends_with(".m3u8") { "no-store" } else { "max-age=60" }));
+    Ok(r)
+}
+
+/// The finished video as still pictures, for browsers without video players that could play it: the
+/// next JPEG after the request came in (a page asks again as soon as one arrived)
+pub async fn tv_picture(State(s): State<S>) -> ApiResult {
+    if !video_possible().await {
+        return Err(AppError::unavailable("This PC cannot draw the Studio as video"));
+    }
+    let out = crate::studio_tv_out::still(&s.video);
+    let Some(jpeg) = out.next_picture().await else {
+        let e = out.error();
+        return Err(AppError::unavailable(if e.is_empty() { "The video did not start".to_string() } else { e }));
+    };
+    let mut r = Response::new(Body::from((*jpeg).clone()));
+    r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(r)
+}
+
 /// The camera of a WebRTC session is now shown this many picture lines high (?session=<id>&h=<lines>)
 pub async fn camera_webrtc_view(req: Req) -> ApiResult {
     let id = req.q("session").and_then(|v| v.parse::<u64>().ok()).ok_or_else(|| AppError::validation("session missing"))?;
@@ -728,15 +776,15 @@ pub async fn output_stats(req: Req) -> ApiResult {
     // One line a minute per output in the log: a TV has no developer tools
     let log_now = now - logged >= OUTPUT_STATS_LOG_EVERY;
     if log_now {
-        let f = |c: &Value, k: &str| c.get(k).filter(|v| !v.is_null()).map(py_str).unwrap_or_else(|| "?".into());
-        let cams: Vec<String> = entry["cameras"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|c| format!("{} {} {} {}fps {}kbit/s loss {}% freezes {}", f(c, "name"), f(c, "kind"), f(c, "size"), f(c, "fps"), f(c, "kbps"), f(c, "loss"), f(c, "freezes")))
-                    .collect()
-            })
-            .unwrap_or_default();
+        // Only what this output measures (still pictures have no bitrate or loss)
+        let line = |c: &Value| {
+            [("name", "", ""), ("kind", "", ""), ("size", "", ""), ("fps", "", "fps"), ("kbps", "", "kbit/s"), ("loss", "loss ", "%"), ("freezes", "freezes ", "")]
+                .iter()
+                .filter_map(|(k, before, after)| c.get(*k).filter(|v| !v.is_null()).map(|v| format!("{}{}{}", before, py_str(v), after)))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let cams: Vec<String> = entry["cameras"].as_array().map(|a| a.iter().map(line).collect()).unwrap_or_default();
         info!("Studio output {}: {} [{}]", req.client_ip(), if cams.is_empty() { "no camera".to_string() } else { cams.join("; ") }, agent);
     }
     list.retain(|(p, ..)| *p != page);

@@ -109,6 +109,9 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
     r = r.route("/studio/live", get(move || no_store_file(live.clone())));
     let video = web_dir.join("studio").join("tv.html");
     r = r.route("/studio/tv", get(move || no_store_file(video.clone())));
+    // The address for any screen: picks the Studio page or the finished video by itself
+    let start = web_dir.join("studio").join("start.html");
+    r = r.route("/tv", get(move || no_store_file(start.clone())));
     let join = web_dir.join("join.html");
     let join_short = join.clone();
     r = r.route("/join", get(move || no_store_file(join.clone())));
@@ -217,6 +220,9 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
         .route("/api/studio/video", get(studio_routes::camera_video))
         .route("/api/studio/webrtc", post(studio_routes::camera_webrtc))
         .route("/api/studio/webrtc/view", post(studio_routes::camera_webrtc_view))
+        .route("/api/studio/tv-info", get(studio_routes::tv_info))
+        .route("/api/studio/hls/{height}/{file}", get(studio_routes::tv_hls))
+        .route("/api/studio/tv-picture", get(studio_routes::tv_picture))
         .route("/api/studio/output-stats", post(studio_routes::output_stats))
         .route("/api/studio/outputs", get(studio_routes::outputs))
         .route("/api/studio/output-log", post(studio_routes::output_log))

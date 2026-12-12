@@ -40,6 +40,7 @@ mod studio_autotune;
 mod studio_camera;
 mod studio_darts;
 mod studio_render;
+mod studio_tv_out;
 mod studio_video;
 mod studio_webrtc;
 mod club;

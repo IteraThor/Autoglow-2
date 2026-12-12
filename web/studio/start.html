@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoGlow Studio</title>
+  <!-- /tv: the one address for any screen. It picks what this screen can play and remembers it (localStorage):
+         page   /studio/live          the full Studio page (PCs, phones, new TVs)
+         lite   /studio/live?lite=1   the same, lighter (no WebGL, calmer animations)
+         video  /studio/tv            one finished video drawn by this PC (any TV that plays video)
+       The pages come back here with ?failed=page|lite|script|video when they do not work, and the next one
+       is tried. ?mode=page|lite|video fixes the choice for this screen, ?mode=auto starts over.
+       Plain old JavaScript on purpose (ES5): it must run on the oldest TV. -->
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 22px/1.4 sans-serif; }
+    #msg { position: absolute; left: 8%; right: 8%; top: 36%; text-align: center; }
+    #msg b { display: block; font-size: 30px; margin-bottom: 8px; }
+    #msg small { display: block; color: #aaa; font-size: 17px; margin-top: 10px; }
+    #msg a { display: inline-block; margin-top: 18px; padding: 10px 22px; border-radius: 8px; background: #14b8a6; color: #000; text-decoration: none; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div id="msg">AutoGlow Studio…</div>
+  <script>
+  (function () {
+    var q = {};
+    location.search.replace(/[?&]([^=&]+)=?([^&]*)/g, function (m, k, v) { q[k] = decodeURIComponent(v); });
+    var KEY = 'agTv';
+    var MODES = ['page', 'lite', 'video'];
+    var now = +new Date();
+    var msg = document.getElementById('msg');
+    var TV = /web0s|webos|netcast|tizen|smart-?tv|hbbtv|bravia|viera|vidaa|android ?tv|google ?tv|\baft[a-z0-9]+\b|crkey|roku/i;
+    var tvLike = TV.test(navigator.userAgent);
+
+    // Storage can be missing (private mode on some TVs): then the order alone says what comes next
+    var stored = false;
+    try { localStorage.setItem(KEY + '-t', '1'); stored = localStorage.getItem(KEY + '-t') === '1'; localStorage.removeItem(KEY + '-t'); } catch (e) {}
+    function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+    function save(r) { try { localStorage.setItem(KEY, JSON.stringify(r)); } catch (e) {} }
+
+    var rec = q.mode === 'auto' ? {} : load();
+    if (!(rec.bad instanceof Array)) rec.bad = [];
+    function bad(m) {
+      if (rec.bad.indexOf(m) < 0) rec.bad.push(m);
+      if (rec.mode === m) { rec.ok = false; rec.via = null; }
+      if (rec.fixed === m) rec.fixed = null;
+    }
+    if (MODES.indexOf(q.mode) >= 0) rec.fixed = q.mode;
+
+    // What did not work: told by the page, or a page on a TV that died early (old TV browsers close a page
+    // that takes too much memory; the TV then shows /tv again)
+    var failed = q.failed === 'script' ? ['page', 'lite'] : MODES.indexOf(q.failed) >= 0 ? [q.failed] : [];
+    for (var i = 0; i < failed.length; i++) bad(failed[i]);
+    if (!failed.length && tvLike && rec.mode && !rec.ok && rec.at && now - rec.at < 600000 && (rec.alive || rec.at) - rec.at < 40000) bad(rec.mode);
+
+    // The full page needs a browser from 2017 on (Chrome 56); the video plays on anything
+    function modern() {
+      try {
+        new Function('async function f() {} class A {} const g = (a = 1) => `${a}`; for (const x of []) {}');
+        return typeof fetch === 'function' && typeof Promise === 'function' && typeof URLSearchParams === 'function';
+      } catch (e) { return false; }
+    }
+    var order = !modern() ? ['video'] : tvLike ? ['video', 'lite'] : ['page', 'lite', 'video'];
+
+    function choose(video) {
+      var list = [];
+      for (var j = 0; j < order.length; j++) { if (order[j] !== 'video' || video) list.push(order[j]); }
+      // Without storage nothing is remembered: take the next one after the one that failed
+      if (!stored && failed.length) {
+        var after = list.indexOf(failed[failed.length - 1]);
+        list = after >= 0 ? list.slice(after + 1) : list;
+      }
+      if (rec.fixed && (rec.fixed !== 'video' || video)) return rec.fixed;
+      if (rec.ok && rec.mode && list.indexOf(rec.mode) >= 0 && rec.bad.indexOf(rec.mode) < 0) return rec.mode;
+      for (var k = 0; k < list.length; k++) { if (rec.bad.indexOf(list[k]) < 0) return list[k]; }
+      return null;
+    }
+
+    function go(video) {
+      var m = choose(video);
+      if (!m) {
+        save(rec);
+        msg.innerHTML = '<b>The Studio does not play on this screen.</b>' +
+          (video ? 'Tried: ' + rec.bad.join(', ').replace('page', 'the full page').replace('lite', 'the light page').replace('video', 'the video') + '.'
+            : 'This PC cannot draw the Studio as a video, and this browser is too old for the page.') +
+          '<small>' + navigator.userAgent.replace(/</g, '&lt;') + '</small><a href="/tv?mode=auto">Try again</a>';
+        return;
+      }
+      if (m !== rec.mode) { rec.ok = false; rec.via = null; }
+      rec.mode = m; rec.at = now; rec.alive = 0;
+      save(rec);
+      // Everything else on the address goes along (?debug=1, ?demo=1, ...)
+      var pass = [];
+      for (var k in q) { if (q.hasOwnProperty(k) && k !== 'mode' && k !== 'failed' && k !== 'via' && k !== 'lite' && k !== 'auto') pass.push(k + '=' + encodeURIComponent(q[k])); }
+      var to = m === 'video' ? '/studio/tv?auto=1' + (rec.ok && rec.via ? '&via=' + rec.via : '')
+        : '/studio/live?auto=1&lite=' + (m === 'lite' ? 1 : 0);
+      location.replace(to + (pass.length ? '&' + pass.join('&') : ''));
+    }
+
+    // Can this PC draw the video (weston, Chromium, a hardware encoder)? Unknown: assume yes, /studio/tv tells
+    var x = new XMLHttpRequest(), answered = false;
+    function done(video) { if (!answered) { answered = true; go(video); } }
+    x.open('GET', '/api/studio/tv-info');
+    x.onload = function () { var v = true; try { v = JSON.parse(x.responseText).video !== false; } catch (e) {} done(v); };
+    x.onerror = function () { done(true); };
+    setTimeout(function () { done(true); }, 5000);
+    x.send();
+  })();
+  </script>
+</body>
+</html>

@@ -4,19 +4,256 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AutoGlow Studio</title>
-  <!-- The Studio as one finished video: this PC draws it (src/studio_render.rs) and sends H.264 over
-       WebRTC, for TVs too weak to draw /studio/live. Falls back to /studio/live where WebRTC fails.
-       ?debug=1 shows what arrives. Script: js/tv-video.js, bundled by build-tv.sh. -->
+  <!-- The Studio as one finished video: this PC draws it (src/studio_render.rs), the screen only plays it.
+       Four ways, the first that works here wins (or ?via=):
+         webrtc  H.264 over WebRTC, under a second late (js/tv-video.js, needs a 2017+ browser)
+         hls     the device's own video player (iOS, Safari, most smart TVs), a few seconds late
+         mse     HLS fMP4 segments fed to Media Source Extensions (old Chrome-based TVs)
+         still   a few pictures a second, for any browser ever made
+       Plain old JavaScript on purpose (ES5): it must start on the oldest TV. ?debug=1 shows what arrives.
+       Opened from /tv (?auto=1), it tells the start page when everything failed. -->
   <style>
     html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; cursor: none; }
-    video { position: fixed; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
-    #info { position: fixed; left: 12px; bottom: 12px; padding: 6px 10px; border-radius: 6px; font: 15px/1.35 sans-serif;
+    .pic { position: absolute; background: #000; }
+    #info { position: absolute; left: 12px; bottom: 12px; padding: 6px 10px; border-radius: 6px; font: 15px/1.35 sans-serif;
             color: #fff; background: rgba(0, 0, 0, 0.65); white-space: pre; z-index: 2; }
-    #info:empty { display: none; }
+    #msg { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; font: 600 28px/1.4 sans-serif; color: #fff; }
+    #msg small { display: block; font-size: 18px; font-weight: 400; color: #bbb; }
   </style>
 </head>
 <body>
-  <div id="info"></div>
-  <script src="/studio/js/tv-video.bundle.js?v=3"></script>
+  <div id="info" style="display:none"></div>
+  <div id="msg"></div>
+  <script>
+  (function () {
+    var q = {};
+    location.search.replace(/[?&]([^=&]+)=?([^&]*)/g, function (m, k, v) { q[k] = decodeURIComponent(v); });
+    var WAYS = ['webrtc', 'hls', 'mse', 'still'];
+    var KEY = 'agTv';
+    var info = document.getElementById('info');
+    var msg = document.getElementById('msg');
+    var debug = q.debug === '1';
+    if (debug) info.style.display = '';
+    var probe = document.createElement('video');
+
+    function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+    function save(r) { try { localStorage.setItem(KEY, JSON.stringify(r)); } catch (e) {} }
+    function canPlay(t) { try { return !!probe.canPlayType && probe.canPlayType(t) !== ''; } catch (e) { return false; } }
+    function modernJs() { try { new Function('async function f() {} class A {} const g = () => `${1}`'); return true; } catch (e) { return false; } }
+    function works(way) {
+      if (way === 'webrtc') return !!window.RTCPeerConnection && modernJs();
+      if (way === 'hls') return canPlay('application/vnd.apple.mpegurl') || canPlay('application/x-mpegURL');
+      if (way === 'mse') {
+        try { return !!window.MediaSource && MediaSource.isTypeSupported('video/mp4; codecs="avc1.640028"') && 'responseType' in new XMLHttpRequest(); } catch (e) { return false; }
+      }
+      return true;
+    }
+    // The ladder height that has at least the lines this screen shows
+    var lines = Math.round((window.innerHeight || 720) * (window.devicePixelRatio || 1));
+    var height = 1080;
+    var steps = [360, 540, 720, 1080];
+    for (var i = 0; i < steps.length; i++) { if (steps[i] >= lines) { height = steps[i]; break; } }
+
+    function url(params) {
+      var s = [];
+      for (var k in params) { if (params.hasOwnProperty(k) && params[k] !== undefined) s.push(k + '=' + encodeURIComponent(params[k])); }
+      return location.pathname + (s.length ? '?' + s.join('&') : '');
+    }
+    function nextWay(after) {
+      for (var j = WAYS.indexOf(after) + 1; j < WAYS.length; j++) { if (works(WAYS[j])) return WAYS[j]; }
+      return null;
+    }
+    var way = q.via && WAYS.indexOf(q.via) >= 0 ? q.via : null;
+    if (!way) {
+      var rec = load();
+      way = rec.mode === 'video' && rec.ok && rec.via && works(rec.via) ? rec.via : null;
+    }
+    if (!way) way = works('webrtc') ? 'webrtc' : nextWay('webrtc');
+    var done = false;
+
+    // --- What every way shares --------------------------------------------------------------------------
+    var tv = window.agTv = {
+      debug: debug,
+      height: height,
+      // This way does not work here: the next one, else back to the start page (or a message)
+      failed: function (w, why) {
+        if (done) return;
+        done = true;
+        var next = nextWay(w);
+        var p = {}; for (var k in q) { if (q.hasOwnProperty(k)) p[k] = q[k]; }
+        if (next) { p.via = next; location.replace(url(p)); return; }
+        if (q.auto === '1') { location.replace('/tv?failed=video' + (debug ? '&debug=1' : '')); return; }
+        msg.innerHTML = 'The video does not play on this screen.<small>' + (why || '') + '</small>';
+      },
+      // The picture moves: after a while /tv remembers this way for the next start
+      playing: function () {
+        if (tv.confirmed || q.auto !== '1') return;
+        tv.confirmed = setTimeout(function () {
+          var r = load(); r.mode = 'video'; r.via = way; r.ok = true; save(r);
+        }, 30000);
+      },
+      // A video or picture filling the screen at 16:9 (no object-fit on old TVs)
+      place: function (el) {
+        el.className = 'pic';
+        var fit = function () {
+          var w = window.innerWidth, h = window.innerHeight, k = Math.min(w / 16, h / 9);
+          el.style.width = Math.round(16 * k) + 'px'; el.style.height = Math.round(9 * k) + 'px';
+          el.style.left = Math.round((w - 16 * k) / 2) + 'px'; el.style.top = Math.round((h - 9 * k) / 2) + 'px';
+        };
+        fit();
+        window.addEventListener('resize', fit);
+        document.body.appendChild(el);
+      },
+      // What arrives, to AutoGlow (its log and /api/studio/outputs): a TV has no developer tools
+      report: function (st) {
+        st.name = 'Studio video';
+        st.kind = st.kind || way;
+        var body = { page: tv.page, scene: 'video', screen: window.innerWidth + '×' + window.innerHeight + '@' + (window.devicePixelRatio || 1).toFixed(2), cameras: [st] };
+        try {
+          var x = new XMLHttpRequest();
+          x.open('POST', '/api/studio/output-stats');
+          x.setRequestHeader('Content-Type', 'application/json');
+          x.send(JSON.stringify(body));
+        } catch (e) {}
+      },
+      page: Math.random().toString(36).slice(2, 10)
+    };
+    var base = '/api/studio/hls/' + height + '/';
+
+    // --- A <video> (hls, mse): watch that it moves, report what it shows ---------------------------------
+    function watchVideo(v, w) {
+      var last = -1, still = 0, started = false, frames = 0, ticks = 0;
+      setInterval(function () {
+        var t = v.currentTime;
+        if (t !== last && !v.paused) { started = true; still = 0; tv.playing(); } else { still += 2; }
+        last = t;
+        // Never started within 30 s: this way does not work; stuck later: load again
+        if (!started && still >= 30) tv.failed(w, 'No picture');
+        if (started && still >= 20) location.reload();
+        var count = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality().totalVideoFrames : v.webkitDecodedFrameCount;
+        var fps = count !== undefined ? Math.round((count - frames) / 2) : null;
+        frames = count || 0;
+        var buf = v.buffered && v.buffered.length ? Math.round((v.buffered.end(v.buffered.length - 1) - t) * 1000) : null;
+        var st = { size: v.videoWidth ? v.videoWidth + '×' + v.videoHeight : null, fps: fps, buffer_ms: buf };
+        if (debug) info.textContent = w.toUpperCase() + ' ' + (st.size || '–') + '  ' + (fps === null ? '–' : fps) + ' fps\nbuffer ' + (buf === null ? '–' : buf) + ' ms';
+        if (++ticks % 5 === 0) tv.report(st);
+      }, 2000);
+    }
+    function newVideo() {
+      var v = document.createElement('video');
+      v.muted = true; v.autoplay = true;
+      v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+      tv.place(v);
+      return v;
+    }
+    function play(v) { try { var p = v.play(); if (p && p.then) p.then(null, function () {}); } catch (e) {} }
+
+    function get(path, type, ok, bad) {
+      var x = new XMLHttpRequest();
+      x.open('GET', path);
+      if (type) x.responseType = type;
+      x.onload = function () { if (x.status === 200) ok(type ? x.response : x.responseText); else bad(x.status); };
+      x.onerror = function () { bad(0); };
+      x.send();
+    }
+
+    // --- The ways --------------------------------------------------------------------------------------
+    var start = {
+      webrtc: function () {
+        var s = document.createElement('script');
+        s.src = '/studio/js/tv-video.bundle.js?v=4';
+        s.onerror = function () { tv.failed('webrtc', 'Script not loaded'); };
+        document.body.appendChild(s);
+      },
+      hls: function () {
+        var v = newVideo();
+        v.addEventListener('error', function () { tv.failed('hls', 'The player refused the video'); });
+        v.src = base + 'ts.m3u8';
+        play(v);
+        watchVideo(v, 'hls');
+      },
+      mse: function () {
+        var v = newVideo();
+        var ms = new MediaSource();
+        var sb = null, queue = [], seen = -1, fetching = false, misses = 0;
+        v.src = URL.createObjectURL(ms);
+        function pump() {
+          if (!sb || sb.updating || fetching) return;
+          // Keep the buffer small (old TVs have little memory) and stay near live
+          var b = v.buffered;
+          if (b.length) {
+            var end = b.end(b.length - 1);
+            if (v.currentTime < b.start(0) || end - v.currentTime > 4) v.currentTime = Math.max(b.start(0), end - 1);
+            if (v.currentTime - b.start(0) > 20) { sb.remove(b.start(0), v.currentTime - 10); return; }
+          }
+          if (!queue.length) return;
+          fetching = true;
+          get(base + queue.shift(), 'arraybuffer', function (data) {
+            fetching = false;
+            try { sb.appendBuffer(data); } catch (e) { tv.failed('mse', 'Media Source: ' + e.message); }
+            play(v);
+          }, function () { fetching = false; pump(); });
+        }
+        function poll() {
+          get(base + 'mp4.m3u8', '', function (text) {
+            misses = 0;
+            var seq = 0, init = null, segs = [];
+            var rows = text.split('\n');
+            for (var r = 0; r < rows.length; r++) {
+              var l = rows[r].replace(/\s+$/, '');
+              if (l.indexOf('#EXT-X-MEDIA-SEQUENCE:') === 0) seq = parseInt(l.split(':')[1], 10);
+              else if (l.indexOf('#EXT-X-MAP:') === 0) init = (/URI="([^"]+)"/.exec(l) || [])[1];
+              else if (l && l.charAt(0) !== '#') segs.push(l);
+            }
+            // First time: the init segment and the newest two segments
+            if (seen < 0) { if (init) queue.push(init); seen = seq + segs.length - 3; }
+            for (var n = 0; n < segs.length; n++) { if (seq + n > seen) { queue.push(segs[n]); seen = seq + n; } }
+            pump();
+            setTimeout(poll, 1000);
+          }, function () {
+            if (++misses >= 3) tv.failed('mse', 'No video from this PC'); else setTimeout(poll, 2000);
+          });
+        }
+        ms.addEventListener('sourceopen', function () {
+          try { sb = ms.addSourceBuffer('video/mp4; codecs="avc1.640028"'); } catch (e) { tv.failed('mse', e.message); return; }
+          sb.addEventListener('updateend', pump);
+          poll();
+        });
+        watchVideo(v, 'mse');
+      },
+      still: function () {
+        // Two pictures on top of each other: the next one loads hidden and is shown when complete, so an
+        // old browser never shows a blank picture between two
+        var imgs = [new Image(), new Image()], back = 0;
+        var n = 0, loaded = 0, lastAt = +new Date(), errors = 0, prev = 0, ticks = 0;
+        function next() { imgs[back].src = '/api/studio/tv-picture?n=' + (n++); }
+        function onload() {
+          imgs[back].style.visibility = 'visible';
+          imgs[1 - back].style.visibility = 'hidden';
+          back = 1 - back;
+          loaded++; errors = 0; lastAt = +new Date(); tv.playing(); next();
+        }
+        for (var k = 0; k < 2; k++) {
+          tv.place(imgs[k]);
+          imgs[k].style.visibility = 'hidden';
+          imgs[k].onload = onload;
+          imgs[k].onerror = function () { setTimeout(next, ++errors > 3 ? 3000 : 1000); };
+        }
+        setInterval(function () {
+          var fps = (loaded - prev) / 2, shown = imgs[1 - back]; prev = loaded;
+          if (+new Date() - lastAt > 45000) { if (!loaded) tv.failed('still', 'No picture from this PC'); else location.reload(); }
+          if (debug) info.textContent = 'Pictures  ' + (shown.naturalWidth ? shown.naturalWidth + '×' + shown.naturalHeight : '–') + '  ' + fps + ' a second';
+          if (++ticks % 5 === 0) tv.report({ size: shown.naturalWidth ? shown.naturalWidth + '×' + shown.naturalHeight : null, fps: fps });
+        }, 2000);
+        next();
+      }
+    };
+    // Opened from /tv: still alive (a TV browser that closes the page early shows /tv again, which sees it)
+    if (q.auto === '1') setInterval(function () { var r = load(); r.alive = +new Date(); save(r); }, 10000);
+    if (debug) info.textContent = way ? 'Starting ' + way + ' (' + height + 'p)…' : '';
+    if (way) start[way]();
+    else tv.failed('still', 'No way to play video here');
+  })();
+  </script>
 </body>
 </html>

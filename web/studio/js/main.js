@@ -40,12 +40,17 @@ const $ = id => document.getElementById(id);
 const stage = $('stage');
 
 // --- Stage scaling -----------------------------------------------------------------------------
+let fitted = '';
 function fit() {
+  fitted = `${innerWidth}x${innerHeight}`;
   const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
   stage.style.transform = `translate(${(innerWidth - 1920 * scale) / 2}px, ${(innerHeight - 1080 * scale) / 2}px) scale(${scale})`;
 }
 addEventListener('resize', fit);
 fit();
+// Some browsers change the window size without a resize event (the hidden one of the finished video
+// while it goes full screen, some TVs): look again every second
+setInterval(() => { if (`${innerWidth}x${innerHeight}` !== fitted) fit(); }, 1000);
 document.addEventListener('dblclick', () => {
   if (EDIT) return;
   if (document.fullscreenElement) document.exitFullscreen();
