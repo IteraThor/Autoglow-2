@@ -33,6 +33,17 @@ fn notify() -> &'static tokio::sync::Notify {
 }
 
 /// The desktop session's environment (DISPLAY, XAUTHORITY, D-Bus): AutoGlow's own when it has one
+#[cfg(unix)]
+fn uid() -> Option<u32> {
+    // SAFETY: getuid cannot fail
+    Some(unsafe { libc::getuid() })
+}
+
+#[cfg(not(unix))]
+fn uid() -> Option<u32> {
+    None
+}
+
 fn session_env() -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = ["DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"]
         .iter()
@@ -41,8 +52,8 @@ fn session_env() -> Vec<(String, String)> {
     if env.iter().any(|(k, _)| k == "DISPLAY") {
         return env;
     }
-    // SAFETY: getuid cannot fail
-    let runtime = format!("/run/user/{}", unsafe { libc::getuid() });
+    let Some(uid) = uid() else { return env };
+    let runtime = format!("/run/user/{}", uid);
     let bus = format!("unix:path={}/bus", runtime);
     env.retain(|(k, _)| k != "XDG_RUNTIME_DIR" && k != "DBUS_SESSION_BUS_ADDRESS");
     env.push(("XDG_RUNTIME_DIR".into(), runtime.clone()));
