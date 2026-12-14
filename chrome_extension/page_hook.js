@@ -18,6 +18,24 @@
 
   const post = (payload) => window.postMessage({ source: TAG, payload }, window.location.origin);
 
+  // Page changes go out at once, before the new page's data: the extension picks the tab that just
+  // opened a lobby or match, and that tab's first match data must not be dropped
+  let lastUrl = window.location.href;
+  const postUrl = () => {
+    if (window.location.href === lastUrl) return;
+    lastUrl = window.location.href;
+    post({ type: 'tab', attached: true, url: lastUrl });
+  };
+  for (const k of ['pushState', 'replaceState']) {
+    const orig = history[k];
+    history[k] = function (...args) {
+      const r = orig.apply(this, args);
+      postUrl();
+      return r;
+    };
+  }
+  window.addEventListener('popstate', postUrl);
+
   // The Local Tournament's Start game opens Play from the match page through Autodarts' own router,
   // like its links do: no page load, so no "Leave site?" question. Play is the only page it opens.
   // A finished match skips Autodarts' "End this game?" question, as its own Finish button does.

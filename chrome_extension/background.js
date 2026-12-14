@@ -1,6 +1,7 @@
 // AutoGlow Bridge - background service worker.
 // Keeps a WebSocket open to the local AutoGlow server and relays game data from one
-// play.autodarts.com tab (the oldest open one, so two tabs never double-fire events).
+// play.autodarts.com tab, so two tabs never double-fire events: the tab that last opened a
+// lobby or match, else the oldest open one.
 
 // 127.0.0.1, not "localhost": localhost can resolve to IPv6 ::1 first.
 // AutoGlow only accepts the extension from Chrome on the same computer, on its default port
@@ -138,19 +139,34 @@ function primaryTabState() {
   return tab ? { type: 'tab', attached: true, url: tab.url } : { type: 'tab', attached: false };
 }
 
+function isGamePage(url) {
+  return /^https:\/\/[^/]+\/(matches|lobby|lobbies)\/[^/?#]+/.test(url || '');
+}
+
+function setPrimary(tabId) {
+  primaryTabId = tabId;
+  matchSnapshot = null;
+  lobbySnapshot = null;
+}
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'autodarts-tab' || !port.sender || !port.sender.tab) return;
   const tabId = port.sender.tab.id;
   tabs.set(tabId, { port, url: port.sender.url || '' });
-  if (primaryTabId === null) primaryTabId = tabId;
+  // A tab opened straight on a lobby or match (a link, a reload) is the one being played in
+  if (primaryTabId === null || isGamePage(port.sender.url)) setPrimary(tabId);
 
   port.onMessage.addListener((msg) => {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'tab') {
       const tab = tabs.get(tabId);
       if (tab) {
+        const moved = !!msg.url && msg.url !== tab.url;
         tab.url = msg.url || tab.url;
         if (msg.lang) tab.lang = msg.lang; // the popup speaks the tab's language
+        // A tab that opens a lobby or match is the one being played in (e.g. an online match joined
+        // in a second tab). Only on navigation: a parked tab's keepalive must not take it back.
+        if (moved && tabId !== primaryTabId && isGamePage(tab.url)) setPrimary(tabId);
       }
     }
     if (tabId !== primaryTabId) return;
@@ -163,9 +179,8 @@ chrome.runtime.onConnect.addListener((port) => {
     const tab = tabs.get(tabId);
     if (tab && tab.port === port) tabs.delete(tabId);
     if (primaryTabId === tabId && !tabs.has(tabId)) {
-      primaryTabId = tabs.size ? tabs.keys().next().value : null;
-      matchSnapshot = null;
-      lobbySnapshot = null;
+      const ids = [...tabs.keys()];
+      setPrimary(ids.find((id) => isGamePage(tabs.get(id).url)) ?? ids[0] ?? null);
       relay(primaryTabState());
     }
     updateBadge();
