@@ -29,7 +29,7 @@ const query = new URLSearchParams(location.search);
 const preview = query.has('preview');
 const fromTournament = query.get('from') === 'tournament';
 const follow = query.get('follow') || '';
-const FOLLOW_MS = 4000;
+const FOLLOW_MS = 1000; // a match on the board shows on the TV within about a second
 const BOARD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const THEMES = ['autodarts', 'arena', 'mono', 'gazette', 'blueprint', 'pop', 'worldcup'];
 const NAMES = {

@@ -720,6 +720,9 @@ impl BridgeState {
         if !truthy(v) {
             return;
         }
+        if self.match_board.is_empty() {
+            self.match_board = self.board_of_match(v).unwrap_or_default();
+        }
         let mut out: Vec<String> = Vec::new();
         fn add(val: Option<&Value>, out: &mut Vec<String>) {
             match val {
@@ -1411,6 +1414,13 @@ impl BridgeState {
     }
 
     /// The running match is decided (it keeps its id until the board goes idle)
+    /// The board a match is played on, from its players' boardId (a match started from the lobby
+    /// names no board): one of this PC's boards when an online match spans two
+    fn board_of_match(&self, v: &Value) -> Option<String> {
+        let ids: Vec<String> = v.get("players")?.as_array()?.iter().filter_map(|p| non_empty(p.get("boardId")).map(py_str)).collect();
+        ids.iter().find(|b| self.is_own_board(b)).or(ids.first()).cloned()
+    }
+
     /// The board the current match started on; empty when AutoGlow doesn't know it
     pub fn match_board(&self) -> &str {
         &self.match_board

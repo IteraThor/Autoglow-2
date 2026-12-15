@@ -825,7 +825,7 @@
   var preview = query.has("preview");
   var fromTournament = query.get("from") === "tournament";
   var follow = query.get("follow") || "";
-  var FOLLOW_MS = 4e3;
+  var FOLLOW_MS = 1e3;
   var BOARD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   var THEMES = ["autodarts", "arena", "mono", "gazette", "blueprint", "pop", "worldcup"];
   var NAMES = {
