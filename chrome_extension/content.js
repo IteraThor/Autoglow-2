@@ -227,7 +227,8 @@ function placeWledButton() {
 // window they meet. Then the logo goes and the menu moves to the left edge to make room.
 const tightStyle = document.createElement('style');
 tightStyle.textContent = 'header[data-autoglow-tight] > a:first-child { visibility: hidden !important; } '
-  + 'html[data-autoglow-home] main [class*="container/card"] { display: none !important; } ' // the account holder's stats card on the start page
+  // the account holder's stats card on the start page; not Autodarts' Levels card (same class, links to /levels)
+  + 'html[data-autoglow-home] main [class*="container/card"]:not(:has(a[href="/levels"])):not([class*="container/card"] *) { display: none !important; } '
   + 'header[data-autoglow-tight] > nav { left: var(--ag-nav-left, 16px) !important; transform: none !important; translate: none !important; } '
   // Still too narrow without the logo: less room between the items, then a smaller font
   + 'header[data-autoglow-squeeze] > nav { gap: 14px !important; } '
