@@ -5,7 +5,9 @@
 // nicknames from the Studio players. Parts: club-scenes.js (the HTML), club-board.js (dartboard and
 // heat map), club-i18n.js (English / German), tournament-dom.js (changing the page smoothly).
 // ?from=tournament: the tournament TV sent it here (Dashboard › idle mode); it goes back when a
-// tournament opens. ?preview=1: the Club Stats page's preview, which also shows unsaved edits.
+// tournament opens. ?follow=<board id> (or ?follow=1 for this PC's board): while a match runs on the
+// board, the TV shows its Autodarts follow page in the Bridge's TV mode (chrome_extension/follow_tv.js),
+// which comes back here with ?left=<match> when it's over. ?preview=1: the Club Stats page's preview, which also shows unsaved edits.
 
 import './tv-compat.js';
 import { patch, reset } from './tournament-dom.js';
@@ -26,6 +28,9 @@ const sc = $('sc');
 const query = new URLSearchParams(location.search);
 const preview = query.has('preview');
 const fromTournament = query.get('from') === 'tournament';
+const follow = query.get('follow') || '';
+const FOLLOW_MS = 4000;
+const BOARD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const THEMES = ['autodarts', 'arena', 'mono', 'gazette', 'blueprint', 'pop', 'worldcup'];
 const NAMES = {
   leaders: 'Leaderboard', potm: 'Player of the month', spotlight: 'Spotlight', records: 'Club records', rivalry: 'Rivalry', fire: 'On fire',
@@ -428,6 +433,31 @@ async function checkTournament() {
   setTimeout(checkTournament, BACK_MS);
 }
 
+// --- Follow the board ----------------------------------------------------------------------------------
+// While this PC's board plays a match, the TV shows it on Autodarts' follow page. left: the match the
+// follow page came back from, which AutoGlow may still report for a moment
+async function checkBoard() {
+  try {
+    const r = await fetch('/api/autodarts/status', { cache: 'no-store' });
+    const body = await r.json();
+    const st = body.data || body;
+    const mid = st.match && st.match.in_game ? String(st.match.active_match_id || '') : '';
+    // The board asked for, else the one the match started on, else this PC's board
+    const board = [follow, st.match && st.match.board_id, st.connection && st.connection.board_id].map(b => String(b || '')).find(b => BOARD_ID.test(b)) || '';
+    if (mid && mid !== query.get('left') && BOARD_ID.test(board)) {
+      const back = new URL(location.href);
+      back.searchParams.delete('left');
+      const to = new URL(`https://play.autodarts.com/boards/${board}/follow`);
+      to.searchParams.set('agtv', '1');
+      to.searchParams.set('agmid', mid);
+      to.searchParams.set('agback', back.href);
+      location.replace(to.href);
+      return;
+    }
+  } catch (err) { /* try again */ }
+  setTimeout(checkBoard, FOLLOW_MS);
+}
+
 // --- Start ----------------------------------------------------------------------------------------------
 ticker = makeTicker($('tk'));
 addEventListener('resize', fit);
@@ -476,3 +506,4 @@ Promise.all([loadSettings(), loadRoster()]).then(() => {
   loadData();
 });
 if (fromTournament && !preview) checkTournament();
+if (follow && !preview) checkBoard();

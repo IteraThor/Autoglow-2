@@ -281,6 +281,8 @@ pub struct BridgeState {
     last_bust_fired: bool,
     last_total_legs_won: Option<i64>,
     last_match_finished: bool,
+    /// The board the current match started on (Club Stats' "follow the board" opens its follow page)
+    match_board: String,
     last_throw_id: Option<String>,
     last_turn_id: Option<String>,
     last_leg_won_time: f64,
@@ -357,6 +359,7 @@ impl BridgeState {
         self.last_bust_fired = false;
         self.last_total_legs_won = None;
         self.last_match_finished = false;
+        self.match_board.clear();
         self.last_throw_id = None;
         self.last_turn_id = None;
         self.last_leg_won_time = 0.0;
@@ -381,6 +384,7 @@ impl BridgeState {
 
     fn start_match(&mut self, id: &str, board: &str, reason: &str) {
         self.adopt_match(id, reason);
+        self.match_board = board.into();
         // Bridge mode: the match details are what the tab fetched (match cache)
         if let Some(data) = self.match_cache.iter().find(|(k, _)| k == id).map(|(_, v)| v.clone()) {
             self.extract_and_set_players(&data);
@@ -1407,6 +1411,11 @@ impl BridgeState {
     }
 
     /// The running match is decided (it keeps its id until the board goes idle)
+    /// The board the current match started on; empty when AutoGlow doesn't know it
+    pub fn match_board(&self) -> &str {
+        &self.match_board
+    }
+
     pub fn match_finished(&self) -> bool {
         self.last_match_finished
     }

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "AutoGlow Bridge for Autodarts",
   "short_name": "AutoGlow Bridge",
-  "version": "1.17.1",
+  "version": "1.18.0",
   "description": "Sends your live Autodarts game events from play.autodarts.com to AutoGlow 2 so your WLED board lighting follows the game.",
   "minimum_chrome_version": "116",
   "permissions": ["alarms"],
@@ -20,6 +20,11 @@
     {
       "matches": ["https://play.autodarts.com/*"],
       "js": ["i18n.js", "content.js", "tournament.js", "players.js", "coach.js", "match.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://play.autodarts.com/boards/*"],
+      "js": ["follow_tv.js"],
       "run_at": "document_start"
     }
   ],

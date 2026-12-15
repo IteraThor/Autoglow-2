@@ -824,6 +824,9 @@
   var query = new URLSearchParams(location.search);
   var preview = query.has("preview");
   var fromTournament = query.get("from") === "tournament";
+  var follow = query.get("follow") || "";
+  var FOLLOW_MS = 4e3;
+  var BOARD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   var THEMES = ["autodarts", "arena", "mono", "gazette", "blueprint", "pop", "worldcup"];
   var NAMES = {
     leaders: "Leaderboard",
@@ -1257,6 +1260,27 @@
     }
     setTimeout(checkTournament, BACK_MS);
   }
+  async function checkBoard() {
+    try {
+      const r = await fetch("/api/autodarts/status", { cache: "no-store" });
+      const body = await r.json();
+      const st = body.data || body;
+      const mid = st.match && st.match.in_game ? String(st.match.active_match_id || "") : "";
+      const board2 = [follow, st.match && st.match.board_id, st.connection && st.connection.board_id].map((b) => String(b || "")).find((b) => BOARD_ID.test(b)) || "";
+      if (mid && mid !== query.get("left") && BOARD_ID.test(board2)) {
+        const back = new URL(location.href);
+        back.searchParams.delete("left");
+        const to = new URL(`https://play.autodarts.com/boards/${board2}/follow`);
+        to.searchParams.set("agtv", "1");
+        to.searchParams.set("agmid", mid);
+        to.searchParams.set("agback", back.href);
+        location.replace(to.href);
+        return;
+      }
+    } catch (err) {
+    }
+    setTimeout(checkBoard, FOLLOW_MS);
+  }
   ticker = makeTicker($("tk"));
   addEventListener("resize", fit);
   resolveCfg();
@@ -1302,4 +1326,5 @@
     loadData();
   });
   if (fromTournament && !preview) checkTournament();
+  if (follow && !preview) checkBoard();
 })();

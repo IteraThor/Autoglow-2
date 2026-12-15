@@ -53,7 +53,7 @@ pub async fn status(State(s): State<S>) -> ApiResult {
         "connection": {"ws_connected": st.is_connected, "ws_gateway": "AutoGlow Chrome extension", "ws_endpoint": BRIDGE_WS_PATH, "running": true,
                        "board_id": bid, "subscribed_topics": []},
         "board": {"boards_count": boards.len(), "boards": boards},
-        "match": {"active_match_id": mid, "in_game": mid.is_some(), "players": st.current_players, "active_player_idx": st.active_player_idx,
+        "match": {"active_match_id": mid, "in_game": mid.is_some(), "board_id": st.match_board(), "players": st.current_players, "active_player_idx": st.active_player_idx,
                   "last_throw_id": st.last_throw_id(), "last_event": last, "previous_event": prev},
     }))
 }

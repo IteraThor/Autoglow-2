@@ -404,6 +404,8 @@ window.agI18n.add({
   'Open this on every TV': 'Öffne das auf jedem Fernseher',
   '1080p and 4K; double-click for fullscreen': '1080p und 4K; Doppelklick für Vollbild',
   'Open here': 'Hier öffnen',
+  'Follow the board': 'Dem Board folgen',
+  "During a match on this PC's board the TV shows the live score, in between Club Stats. The TV's Chrome needs the AutoGlow Bridge.": 'Während eines Matches am Board dieses PCs zeigt der Fernseher den Live-Spielstand, dazwischen die Club-Statistik. Der Chrome des Fernsehers braucht die AutoGlow Bridge.',
   'Scenes in the rotation': 'Szenen in der Rotation',
   'Click to skip it': 'Klicken zum Überspringen',
   'Click to show it': 'Klicken zum Anzeigen',

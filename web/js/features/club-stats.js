@@ -209,10 +209,17 @@ function tvButton() {
     const url = S.tv_url || `${location.origin}/club/live`;
     const copy = h('button', { type: 'button', class: 'stu-btn stu-iconbtn', title: 'Copy', 'aria-label': 'Copy the address' }, icon('copy', 16));
     copy.addEventListener('click', () => navigator.clipboard?.writeText(url).then(() => toast.success('Address copied.'), () => toast.info(url)));
+    // Follow the board: the live match while this PC's board plays, Club Stats in between (club.js, ?follow=1)
+    const furl = `${url}?follow=1`;
+    const fcopy = h('button', { type: 'button', class: 'stu-btn stu-iconbtn', title: 'Copy', 'aria-label': 'Copy the address' }, icon('copy', 16));
+    fcopy.addEventListener('click', () => navigator.clipboard?.writeText(furl).then(() => toast.success('Address copied.'), () => toast.info(furl)));
     popover(btn, h('div', { class: 'stu-tv' },
       h('span', { class: 'stu-h' }, 'Open this on every TV'),
       h('div', { class: 'stu-tv-url' }, h('code', {}, url), copy),
-      h('div', { class: 'stu-row' }, h('a', { class: 'stu-btn', href: '/club/live', target: '_blank', rel: 'noopener', title: '1080p and 4K; double-click for fullscreen' }, icon('external', 14), 'Open here'))));
+      h('div', { class: 'stu-row' }, h('a', { class: 'stu-btn', href: '/club/live', target: '_blank', rel: 'noopener', title: '1080p and 4K; double-click for fullscreen' }, icon('external', 14), 'Open here')),
+      h('span', { class: 'stu-h' }, 'Follow the board'),
+      h('span', {}, "During a match on this PC's board the TV shows the live score, in between Club Stats. The TV's Chrome needs the AutoGlow Bridge."),
+      h('div', { class: 'stu-tv-url' }, h('code', {}, furl), fcopy)));
   });
   return btn;
 }
