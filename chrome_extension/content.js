@@ -270,3 +270,36 @@ setInterval(() => { placeWledButton(); fitHeader(); markHome(); }, 500);
 markHome();
 window.addEventListener('resize', fitHeader);
 document.addEventListener('DOMContentLoaded', placeWledButton);
+
+// -----------------------------------------------------------------------------
+// Autodarts' own Tournaments and Stats menu items: hidden when AutoGlow › Settings › Autodarts says so
+// (src/lobby.rs, shown by default). The menu is the bar at the top, or the tab bar at the bottom on a
+// narrow screen. The last answer is kept, so a hidden item doesn't flash up while AutoGlow is asked.
+// -----------------------------------------------------------------------------
+const MENU_ITEMS = { hide_tournaments: '/tournaments', hide_stats: '/statistics' };
+const MENU_KEY = 'autoglow-menu-items';
+const MENU_ASK_MS = 10000;
+const menuStyle = document.createElement('style');
+menuStyle.id = 'autoglow-menu-items';
+
+function applyMenuItems(s) {
+  const hidden = Object.keys(MENU_ITEMS).filter(k => s && s[k] === true);
+  menuStyle.textContent = hidden.length
+    ? `${hidden.map(k => `header nav a[href="${MENU_ITEMS[k]}"], footer nav a[href="${MENU_ITEMS[k]}"]`).join(', ')} { display: none !important; }`
+    : '';
+  if (!menuStyle.isConnected) (document.head || document.documentElement).appendChild(menuStyle);
+  return hidden;
+}
+
+async function loadMenuItems() {
+  const r = await ask({ type: 'tournament', path: 'lobby-settings' });
+  if (!r || !r.ok || !r.data) return; // AutoGlow not reachable: keep what was last known
+  const hidden = applyMenuItems(r.data);
+  try { localStorage.setItem(MENU_KEY, JSON.stringify(hidden)); } catch { /* storage blocked */ }
+}
+
+try { applyMenuItems(Object.fromEntries((JSON.parse(localStorage.getItem(MENU_KEY) || '[]') || []).map(k => [k, true]))); } catch { applyMenuItems({}); }
+loadMenuItems();
+setInterval(loadMenuItems, MENU_ASK_MS);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadMenuItems(); });
+document.addEventListener('DOMContentLoaded', () => { if (!menuStyle.isConnected) document.head.appendChild(menuStyle); });

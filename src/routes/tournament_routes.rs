@@ -25,14 +25,15 @@ pub async fn casual_overlay(State(s): State<S>, req: Req) -> ApiResult {
     ok(s.tournaments.local_view())
 }
 
-/// Settings › Autodarts lobby (lobby.rs); the AutoGlow Bridge reads it when a lobby opens
+/// Settings › Autodarts (lobby.rs); the AutoGlow Bridge reads it when a lobby opens and for Autodarts' menu
 pub async fn get_lobby_settings() -> ApiResult {
     ok(crate::lobby::load())
 }
 
+/// Saves the options the body names ({"hide_stats": true}); the others stay as they are
 pub async fn post_lobby_settings(req: Req) -> ApiResult {
     let b = req.json()?;
-    ok(crate::lobby::save(crate::py::get_bool(&b, "remove_holder", false)).map_err(|e| AppError::persistence(e.to_string()))?)
+    ok(crate::lobby::save(&serde_json::Value::Object(b)).map_err(|e| AppError::persistence(e.to_string()))?)
 }
 
 /// The lobby's "Player camera" switch (player_camera.rs)

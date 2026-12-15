@@ -167,6 +167,26 @@ async function setHolder(remove) {
   }
 }
 
+// Settings › Autodarts: Autodarts' own Tournaments and Stats menu items, shown or hidden by the AutoGlow Bridge
+function showMenuItems(s) {
+  document.querySelectorAll('[data-menu-item]').forEach(group => {
+    const hide = !!s[group.dataset.menuItem];
+    group.querySelectorAll('[data-hide]').forEach(btn => btn.setAttribute('aria-pressed', String((btn.dataset.hide === 'true') === hide)));
+  });
+}
+
+async function setMenuItem(key, hide) {
+  const before = { [key]: !hide };
+  showMenuItems({ [key]: hide });
+  try {
+    showMenuItems(await api.post('/api/tournament/lobby-settings', { [key]: hide }));
+    toast.success(hide ? 'Hidden in the Autodarts menu' : 'Shown in the Autodarts menu');
+  } catch (e) {
+    showMenuItems(before);
+    toast.error(e.message || 'Could not save');
+  }
+}
+
 export function initSettings() {
   window.settingsPage = { save, reset, isDirty };
 
@@ -202,7 +222,10 @@ export function initSettings() {
   document.querySelectorAll('#lobbyHolderSwitch [data-holder]').forEach(btn => {
     btn.addEventListener('click', () => setHolder(btn.dataset.holder === 'remove'));
   });
-  api.get('/api/tournament/lobby-settings').then(s => showHolder(!!s.remove_holder)).catch(() => {});
+  document.querySelectorAll('[data-menu-item] [data-hide]').forEach(btn => {
+    btn.addEventListener('click', () => setMenuItem(btn.closest('[data-menu-item]').dataset.menuItem, btn.dataset.hide === 'true'));
+  });
+  api.get('/api/tournament/lobby-settings').then(s => { showHolder(!!s.remove_holder); showMenuItems(s); }).catch(() => {});
   $('btnSettingsSave').addEventListener('click', save);
   $('btnSettingsDiscard').addEventListener('click', reset);
 
