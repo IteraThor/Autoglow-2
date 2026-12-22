@@ -145,7 +145,7 @@ pub fn result_of(assign: &Value, state: &Obj, ad_match: &str) -> Option<MatchRes
             t180[side] = num(ms.and_then(|m| m.get("total180")));
         }
     }
-    Some(MatchResult { legs, winner, walkover: false, ad_match: Some(ad_match.into()), stats: json!({"average": avg, "180s": t180}) })
+    Some(MatchResult { legs, winner, walkover: false, ad_match: Some(ad_match.into()), stats: json!({"average": avg, "180s": t180}), manual: false })
 }
 
 /// Live score by side: legs, sets, points left, whose turn

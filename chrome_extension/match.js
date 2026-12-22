@@ -757,7 +757,9 @@
     const m = t.matches.find(x => x.id === ctx.mid);
     if (!m) return null;
     const linked = !!(a && a.match === ctx.mid && b.linked === ad);
-    return { m, a: ctx.a, live: linked ? b.live || {} : null };
+    // Just finished here: its final score stays until the host's result arrives (no 0-0 in between)
+    const fin = !linked && !m.result && b.finished && b.finished.ad === ad && b.finished.match === ctx.mid ? b.finished : null;
+    return { m, a: ctx.a, live: linked ? b.live || {} : fin };
   }
 
   // The event logo: the preview has its address, a board asks its own AutoGlow (which asks the host)

@@ -76,6 +76,8 @@ pub struct MatchResult {
     pub walkover: bool,
     pub ad_match: Option<String>,
     pub stats: Value,
+    /// Typed in by hand (Set score), not read from the Autodarts game
+    pub manual: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -99,6 +101,10 @@ pub struct Match {
     pub done_seq: i64,
     /// When the match went live (wall clock seconds); 0 = not live
     pub live_at: f64,
+    /// Rematches so far: each one starts the match over on its board
+    pub restarts: i64,
+    /// Autodarts games dropped by a rematch: never linked to this match again
+    pub dead_ad: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -1200,8 +1206,38 @@ pub fn replay(t: &mut Tournament, id: &str) -> Result<(), String> {
     }
     m.board = None;
     m.state = "ready".into();
-    m.ad_match = None;
+    if let Some(ad) = m.ad_match.take() {
+        if !m.dead_ad.contains(&ad) {
+            m.dead_ad.push(ad);
+        }
+    }
+    m.restarts += 1;
     m.held = false;
+    Ok(())
+}
+
+/// Rematch: start the match over at 0-0 on the same board. The Autodarts game it had is dropped for
+/// good, so the board offers Start game again (with bull-off). A board that is gone hands it on.
+pub fn rematch(t: &mut Tournament, id: &str) -> Result<(), String> {
+    let on: Vec<String> = t.boards.iter().filter(|b| b.approved && b.plays && b.online && !b.left).map(|b| b.node_id.clone()).collect();
+    let m = t.matches.iter_mut().find(|m| m.id == id).ok_or("Unknown match")?;
+    if m.state != "live" && m.state != "assigned" {
+        return Err("Only a match that is being set up or played can be started over".into());
+    }
+    if let Some(ad) = m.ad_match.take() {
+        if !m.dead_ad.contains(&ad) {
+            m.dead_ad.push(ad);
+        }
+    }
+    m.restarts += 1;
+    m.live_at = 0.0;
+    m.held = false;
+    if m.board.as_ref().map_or(false, |b| on.contains(b)) {
+        m.state = "assigned".into();
+    } else {
+        m.state = "ready".into();
+        m.board = None;
+    }
     Ok(())
 }
 
@@ -1219,6 +1255,7 @@ pub fn assignment_for(t: &Tournament, node: &str) -> Option<Value> {
     Some(json!({
         "tournament": t.id, "tournament_name": t.name, "match": m.id, "label": m.label, "state": m.state,
         "players": players, "settings": t.settings_for(m), "ad_match": m.ad_match,
+        "restarts": m.restarts, "dead": m.dead_ad,
     }))
 }
 
@@ -1238,7 +1275,9 @@ pub fn view(t: &Tournament) -> Value {
     if let Some(ms) = v.get_mut("matches").and_then(Value::as_array_mut) {
         for (m, raw) in ms.iter_mut().zip(t.matches.iter()) {
             let s = t.settings_for(raw);
-            m["legs_to_win"] = json!(if s.sets > 0 { s.sets } else { s.legs });
+            // A played match keeps the length it was played with, also after the length changed
+            let played = raw.result.as_ref().filter(|r| !r.walkover).map(|r| r.legs[0].max(r.legs[1])).filter(|&n| n > 0);
+            m["legs_to_win"] = json!(played.unwrap_or(if s.sets > 0 { s.sets } else { s.legs }));
         }
     }
     v

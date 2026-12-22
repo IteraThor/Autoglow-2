@@ -67,6 +67,8 @@
   .mi{background:none;border:0;color:#e3e5ea;text-align:left;padding:9px 12px;border-radius:8px;font:600 13px/18px var(--sans);cursor:pointer;white-space:nowrap}.mi:hover{background:rgb(255 255 255 / .08)}.mi.danger{color:#ff8296}.mi-sep{border:0;border-top:1px solid rgb(255 255 255 / .1);margin:4px 0}
   .alert{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:10px 12px 10px 18px;border-radius:14px;background:#3a3214}.alert>span{flex:1;min-width:200px}
   .btn.yb{background:var(--yellow);color:#2b2300}
+  .btn.hold{position:relative;overflow:hidden;touch-action:none;user-select:none}.btn.hold::before{content:"";position:absolute;left:0;top:0;bottom:0;width:0;background:rgb(255 255 255 / .3)}.btn.hold.ing::before{width:100%;transition:width 1s linear}
+  .lvb{display:flex;gap:8px;flex-wrap:wrap;width:100%;justify-content:center}
   .subtabs{display:flex;gap:6px;flex-wrap:wrap}.subtabs button{height:32px;padding:0 14px;border-radius:99px;border:0;background:var(--chipbg);color:var(--tab);font:700 13px var(--sans);cursor:pointer}
   .subtabs button:hover{color:#fff}.subtabs button.on{background:#2dd4bf26;color:#5eead4}
   .choice{display:flex;flex-direction:column;gap:10px;padding:20px;border-radius:18px;border:0;background:var(--card);box-shadow:inset 0 -0.5px 0 0 rgba(255,255,255,.08);cursor:pointer;text-align:left;color:#fff;font:inherit;transition:all .15s}
@@ -431,6 +433,7 @@
     }
     badge();
     toast();
+    followGame();
     callout();
     takePhoneSignups();
     if (window.autoglowMatch) window.autoglowMatch(data);
@@ -541,7 +544,8 @@
   /** "first to 2 sets (3 legs each)" */
   function matchLength(s) {
     const legs = tn(s.legs, '{n} leg', '{n} legs');
-    return s.sets ? tn(s.sets, 'first to {n} set ({legs} each)', 'first to {n} sets ({legs} each)', { legs }) : tr('first to {legs}', { legs });
+    const bo = n => tr('best of {n}', { n: 2 * n - 1 });
+    return s.sets ? `${tn(s.sets, 'first to {n} set ({legs} each)', 'first to {n} sets ({legs} each)', { legs })} · ${bo(s.sets)}` : `${tr('first to {legs}', { legs })} · ${bo(s.legs)}`;
   }
 
   function flash(msg) {
@@ -646,6 +650,39 @@
     callout(true);
   }
 
+  /** Open an Autodarts match page (the app's own router; a page load when that does not work) */
+  function goGame(ad) {
+    if (!ad) return;
+    const to = `/matches/${ad}`;
+    if (location.pathname === to) {
+      if (isOpen()) { history.pushState(null, '', to); sync(); }
+      return;
+    }
+    window.postMessage({ source: 'autoglow-nav', to }, location.origin);
+    setTimeout(() => { if (location.pathname !== to) location.assign(to); }, 1500);
+  }
+
+  // While this board plays a match, its tab belongs on that game: after a browser restart, a click on
+  // Start or any other page, it goes back by itself. The tournament page itself is left alone.
+  const RETURN_AFTER_MS = 10000;
+  let awaySince = 0, openSeq = null;
+  function followGame() {
+    const b = data && data.board;
+    if (!b) return;
+    // "Open on board" from the host: once per request (not again when this page loads anew)
+    const seq = b.open ? b.open.seq : 0;
+    if (openSeq !== null && seq > openSeq) goGame(b.open.ad);
+    openSeq = seq;
+    const ad = b.assignment && (b.linked || b.lost);
+    if (!ad || starting || isOpen() || location.pathname === `/matches/${ad}`) { awaySince = 0; return; }
+    if (!awaySince) awaySince = Date.now();
+    else if (Date.now() - awaySince > RETURN_AFTER_MS) {
+      awaySince = 0;
+      flash(tr('Back to the game'));
+      goGame(ad);
+    }
+  }
+
   // The match screen's winner banner starts this board's next match (match.js)
   window.autoglowStartNext = () => runStart(true);
   // ...or opens this page after the final: from Play, the match page has no room for it
@@ -737,7 +774,8 @@
       : bs.length ? `<span class="bt">${boardTags(bs, data.node.id)}</span>`
       : m.state === 'assigned' ? `${tr('Setting up')} · ${esc(boardName(m.board))}`
       : m.state === 'ready' ? (m.held ? tr('On hold') : tr('Waiting for a free board'))
-      : m.state === 'skipped' ? tr('Not needed') : '';
+      : m.state === 'skipped' ? tr('Not needed')
+      : r && r.manual ? tr('set by hand') : '';
     return `<div class="m ${m.state === 'live' ? 'live' : ''}${bs.length ? ' by' : ''}"${bs.length ? ` style="--bc:${boardColor(bs[0])}"` : ''}><span class="ref">${esc(m.id)}</span>
       <div class="p ${w === 0 ? 'win' : w === 1 ? 'lose' : ''}"><span>${sideName(m, 0)}</span><span class="scv">${sc(0)}</span></div>
       <div class="p ${w === 1 ? 'win' : w === 0 ? 'lose' : ''}"><span>${sideName(m, 1)}</span><span class="scv">${sc(1)}</span></div>
@@ -910,7 +948,8 @@
    */
   function tile(lab, key, opts) {
     const [sc, k] = key.split(':');
-    const cur = String(sc === 's' ? lob.settings[k] : lob[k]);
+    const src = sc[0] === 'e' ? lenEdit : lob;
+    const cur = String(sc.endsWith('s') ? src.settings[k] : src[k]);
     const i = Math.max(0, opts.findIndex(o => String(o[0]) === cur));
     const wrap = typeof opts[0][0] === 'string';
     const btn = (d, ch) => `<button data-act="tstep" data-key="${key}" data-d="${d}" data-o="${esc(opts.map(o => o[0]).join('|'))}" ${!wrap && (i + d < 0 || i + d >= opts.length) ? 'disabled' : ''}>${ch}</button>`;
@@ -989,7 +1028,9 @@
   function rulesBody(l) {
     const s = l.settings, f = l.format;
     const nums = (ns, sub) => ns.map(n => [n, n, sub]);
-    const same = sub => [[0, '=', sub], ...nums([2, 3, 4, 5, 6, 7])];
+    // "first to 3" is easy to misread: every number says how many legs (or sets) can be played
+    const bo = ns => ns.map(n => [n, n, tr('best of {n}', { n: 2 * n - 1 })]);
+    const same = sub => [[0, '=', sub], ...bo([2, 3, 4, 5, 6, 7])];
     const words = ['Straight', 'Double', 'Master'].map(w => [w, w]);
     const sect = (title, tiles) => tiles.length ? `<div class="sect">${title}</div><div class="tiles" style="--n:${Math.max(4, tiles.length)}">${tiles.join('')}</div>` : '';
     const own = [];
@@ -1004,8 +1045,8 @@
     if (toggles.length) own.push(toggleTile(toggles));
     return sect(tr('Game'), [tile(tr('Base score'), 's:base_score', nums([301, 501, 701])), tile('In', 's:in_mode', words), tile('Out', 's:out_mode', words),
         tile('Bull-off', 's:bull_off', [['Off', tr('Off')], ['Normal', 'WDF'], ['Official', 'PDC']])])
-      + sect(tr('Match length · first to'), [tile('Legs', 's:legs', nums([1, 2, 3, 4, 5, 6, 7], +s.sets ? tr('per set') : '')),
-        tile('Sets', 's:sets', [[0, tr('None')], ...nums([1, 2, 3, 4, 5])]),
+      + sect(tr('Match length · first to'), [tile('Legs', 's:legs', +s.sets ? nums([1, 2, 3, 4, 5, 6, 7], tr('per set')) : bo([1, 2, 3, 4, 5, 6, 7])),
+        tile('Sets', 's:sets', [[0, tr('None')], ...bo([1, 2, 3, 4, 5])]),
         f === 'groups' ? tile(tr('Knockout'), 'l:ko_legs', same(tr('Same as groups'))) : '',
         ...(f === 'league' || f === 'swiss' ? [] : [tile(tr('Semi-finals'), 'l:semi_legs', same(tr('Like the round before'))), tile(tr('Final'), 'l:final_legs', same(tr('Like the round before')))])].filter(Boolean))
       + sect(esc(FORMAT_NAME[f] || ''), own);
@@ -1150,20 +1191,32 @@
     if (t.status === 'lobby') return lobbyPage(t);
     // Other boards can be taken out; a match waiting for one goes to another board
     const kick = t.boards.filter(b => b.node_id !== t.host_node && !b.left).map(b => `<button class="mi danger" data-act="kick" data-node="${esc(b.node_id)}" data-name="${esc(b.name)}">${tr('Remove {name}', { name: esc(b.name) })}</button>`).join('');
-    const more = `<button class="mi" data-act="help">${tr('How it works')}</button><button class="mi" data-act="tv">${tr('TV dashboard')}</button>${kick ? `<hr class="mi-sep">${kick}<hr class="mi-sep">` : ''}<button class="mi danger" data-act="end">${tr('End tournament')}</button>`;
+    const more = `<button class="mi" data-act="len">${tr('Match length')}</button><button class="mi" data-act="help">${tr('How it works')}</button><button class="mi" data-act="tv">${tr('TV dashboard')}</button>${kick ? `<hr class="mi-sep">${kick}<hr class="mi-sep">` : ''}<button class="mi danger" data-act="end">${tr('End tournament')}</button>`;
     return pageHead(t, '', `<span class="chip ok"><span class="d"></span>${tr('Hosting')}</span>${viewButtons(t, tab.host)}${moreMenu(more)}`)
       + (tab.host === 'bracket' ? bracketHTML(t) : thisBoard());
   }
 
-  /** Host: a line for each live match AutoGlow can't follow any more, so its result can be typed in */
+  /** Host: a line for each live match that looks stuck: its board is gone, Autodarts is closed, the
+   *  board's browser left the game, or no darts for a while. Every fix is one tap from here. */
+  const QUIET_WARN_S = 180;
+  const OFF_GAME_WARN_S = 30;
   function alerts(t) {
     const lines = t.matches.filter(m => m.state === 'live').map((m) => {
       const b = t.boards.find(x => x.node_id === m.board);
-      if (!b || (b.online && (b.status || {}).bridge !== false)) return '';
+      if (!b) return '';
+      const st = b.status || {};
+      const off = st.off_game_since ? Date.now() / 1000 - st.off_game_since : 0;
       const l = m.last_live && m.last_live.legs;
       const vs = `<b>${sideName(m, 0)} vs ${sideName(m, 1)}</b>`;
-      const what = b.online ? tr('Autodarts is closed on {board} during {match}', { board: esc(boardName(b.node_id)), match: vs }) : tr('{board} went offline during {match}', { board: esc(boardName(b.node_id)), match: vs });
-      return `<div class="card alert"><span>${what}${l ? ` (${l[0]} – ${l[1]})` : ''}</span><button class="btn sm yb" data-act="result" data-m="${esc(m.id)}">${tr('Enter result')}</button><button class="btn sec sm" data-act="replay" data-m="${esc(m.id)}">${tr('Play again')}</button></div>`;
+      const board = esc(boardName(b.node_id));
+      let what = '';
+      if (!b.online) what = tr('{board} went offline during {match}', { board, match: vs });
+      else if (st.bridge === false) what = tr('Autodarts is closed on {board} during {match}', { board, match: vs });
+      else if (off >= OFF_GAME_WARN_S) what = tr('{board}: the browser is not on the game {match}', { board, match: vs });
+      else if ((m.quiet_for || 0) >= QUIET_WARN_S) what = tr('{board}: no darts for {n} min in {match}', { board, match: vs, n: Math.floor(m.quiet_for / 60) });
+      if (!what) return '';
+      const open = b.online && st.bridge !== false ? `<button class="btn sec sm" data-act="openon" data-m="${esc(m.id)}">${tr('Open on board')}</button>` : '';
+      return `<div class="card alert"><span>${what}${l ? ` (${l[0]} – ${l[1]})` : ''}</span>${open}<button class="btn sec sm" data-act="rematch" data-m="${esc(m.id)}">${tr('Rematch')}</button><button class="btn sm yb" data-act="result" data-m="${esc(m.id)}">${tr('Set score')}</button></div>`;
     });
     if (t.status === 'running' && !t.boards.some(b => b.approved && b.plays && !b.left)) {
       lines.push(`<div class="card alert"><span>${tr('No board plays matches yet. On a board PC, open <b>Local Tournament → Join a tournament</b>.')}</span></div>`);
@@ -1288,7 +1341,7 @@
     const sc = i => (live ? (live.legs || [0, 0])[i] : x.kind === 'done' && r ? (r.walkover ? (i === r.winner ? 'W' : '–') : r.legs[i]) : '');
     const win = x.kind === 'done' && r ? r.winner : -1;
     const mins = live && m.live_at ? Math.max(1, Math.round((Date.now() / 1000 - m.live_at) / 60)) : 0;
-    const tag = live ? `${m.board === data.node.id ? tr('This board') : esc(boardName(m.board))}${mins ? ` · ${mins}'` : ''}` : '';
+    const tag = live ? `${m.board === data.node.id ? tr('This board') : esc(boardName(m.board))}${mins ? ` · ${mins}'` : ''}` : x.kind === 'done' && r && r.manual ? tr('set by hand') : '';
     const bs = live || x.kind === 'done' ? [] : linedUp(m, by);
     const cls = x.kind === 'pick' ? '' : x.kind;
     // Still empty: '–', or the group place it waits for
@@ -1307,7 +1360,7 @@
     const sc = live ? (live.legs || [0, 0]).join(' : ') : done ? (r.walkover ? 'W/O' : r.legs.join(' : ')) : 'vs';
     const bs = live || done ? [] : linedUp(m, by);
     const tag = live ? `<span class="t">● ${m.board === data.node.id ? tr('This board') : esc(boardName(m.board))}</span>`
-      : bs.length ? `<span class="t bt">${boardTags(bs, data.node.id)}</span>` : '';
+      : bs.length ? `<span class="t bt">${boardTags(bs, data.node.id)}</span>` : done && r.manual ? `<span class="t">${tr('set by hand')}</span>` : '';
     const nm = i => `<span class="${done ? (r.winner === i ? 'w' : 'l') : ''}">${sideName(m, i)}</span>`;
     return `<div class="pk gm ${x.kind === 'pick' ? '' : x.kind}${bs.length ? ' by' : ''}"${bs.length ? ` style="--bc:${boardColor(bs[0])}"` : ''} data-act="pick" data-m="${esc(m.id)}" data-why="${esc(x.why)}">${nm(0)}<span class="s">${sc}</span>${nm(1)}${tag}</div>`;
   }
@@ -1351,6 +1404,15 @@
     return sw + r.stages.filter(x => x.key !== (side === 'wb' ? 'lb' : 'wb')).map(strip).join('');
   }
 
+  /** The match this board just finished stays on its page a while, so its final score can be seen */
+  const FIN_HOLD_S = 20;
+  let finSeen = '';
+  function finished() {
+    const f = data.board.finished;
+    if (!f || data.board.linked || f.age >= FIN_HOLD_S || finSeen === `${f.match}@${f.at}`) return null;
+    return f;
+  }
+
   function thisBoard() {
     const t = T();
     const b = data.board;
@@ -1361,9 +1423,17 @@
     if (t && t.status === 'running') notePick(own);
     const by = t ? lineups(t, own) : {};
     let top = '';
-    if (b.linked && b.assignment) {
-      const legs = (b.live || {}).legs || [0, 0];
-      top = `<div class="vs"><b>${esc(b.assignment.players[0].name)}</b><span class="sc">${legs[0]}</span><span class="x">:</span><span class="sc">${legs[1]}</span><b>${esc(b.assignment.players[1].name)}</b></div><span class="chip live"><span class="d"></span>LIVE</span>`;
+    const fin = finished();
+    if ((b.linked || b.lost) && b.assignment) {
+      const asg = b.assignment;
+      const legs = (b.linked && (b.live || {}).legs) || (T() && (T().matches.find(x => x.id === asg.match) || {}).last_live || {}).legs || [0, 0];
+      const chip = b.linked ? `<span class="chip live"><span class="d"></span>LIVE</span>` : `<span class="chip warn"><span class="d"></span>${tr('Paused')}</span>`;
+      top = `<div class="vs"><b>${esc(asg.players[0].name)}</b><span class="sc">${legs[0]}</span><span class="x">:</span><span class="sc">${legs[1]}</span><b>${esc(asg.players[1].name)}</b></div>${chip}
+        <div class="lvb"><button class="btn" data-act="goto">▶ ${b.linked ? tr('Go to match') : tr('Continue game')}</button><button class="btn sec" data-act="rematch" data-m="${esc(asg.match)}">${tr('Rematch')}</button><button class="btn sec" data-act="result" data-m="${esc(asg.match)}">${tr('Set score')}</button></div>`;
+    } else if (fin) {
+      const w = fin.players[fin.winner] || '';
+      top = `<div class="vs"><b style="color:var(--yellow)">${esc(tr('{player} wins {score}', { player: w, score: `${fin.legs[0]} : ${fin.legs[1]}` }))}</b></div>
+        ${b.assignment ? `<span class="muted">${tr('Next match in {n} s', { n: Math.max(1, Math.ceil(FIN_HOLD_S - fin.age)) })}</span><button class="btn sec" data-act="finok">${tr('Show next match now')}</button>` : `<button class="btn sec" data-act="finok">OK</button>`}`;
     } else if (t && t.champion) {
       top = `<div class="vs"><b style="color:var(--yellow)">🏆 ${tr('{player} wins', { player: esc(pname(t.champion)) })}</b></div>`;
     } else if (sel) {
@@ -1385,9 +1455,10 @@
     tr('<b>Someone isn’t there yet?</b> Below Start game is the whole bracket. Tap another open match, then Start game: it comes to this board and the match it had goes back to the others. Faded matches can’t be played right now: tap one to see why.'),
     tr('<b>During the match</b> Autodarts’ screen shows the round, the race to the winning leg, each player’s seed and run so far, and what’s at stake. Its own buttons work as always.'),
     tr('<b>Results go to the host by themselves</b> when the match is won, with averages and 180s. Was a board offline? It sends the result when it’s back. Autodarts closed during a match? Open it again: the match carries on.'),
-    tr('<b>A board is gone?</b> A match it had not started goes to another board after a minute offline (at once when it presses Leave). A match it was playing shows up on top of the host’s page: enter the result there, or press <b>Play again</b>.'),
+    tr('<b>A board is gone?</b> A match it had not started goes to another board after a minute offline (at once when it presses Leave). A match it was playing shows up on top of the host’s page: tap <b>Set score</b> there, or <b>Rematch</b> to start it over.'),
     tr('<b>The host PC is gone?</b> Boards keep playing and search the network for it. After a while a board can <b>Take over as host</b> from its copy of the tournament; the others follow, and the old host becomes a board when it’s back.'),
-    tr('<b>A result is wrong or missing?</b> On the host, tap the match in the bracket, tap the winner and Save. <b>Walkover</b> is for a player who can’t play. The TV dashboard and End tournament are under <b>⋯</b>.'),
+    tr('<b>Lost the game screen?</b> The board goes back to its game by itself after a few seconds, or press <b>Go to match</b>. <b>Rematch</b> starts the match over at 0-0 with bull-off; <b>Set score</b> types in the final score. Both are on the board’s page and, for every board, on the host.'),
+    tr('<b>A result is wrong or missing?</b> On the host, tap the match in the bracket, tap the winner and hold Save. <b>Walkover</b> is for a player who can’t play. The TV dashboard and End tournament are under <b>⋯</b>.'),
   ].map(li => `<li>${li}</li>`).join('')}</ol>
     <div class="row" style="margin-top:14px"><button class="btn" data-act="close">${tr('Got it')}</button></div>`;
 
@@ -1413,7 +1484,66 @@
     const tile = i => `<button class="nm ${s.winner === i ? 'win' : ''}" data-act="rwin" data-v="${i}"><span>${sideName(m, i)}</span><b class="leg" data-act="rleg" data-v="${i}">${s.walkover ? (s.winner === i ? 'W' : '–') : s.legs[i]}</b></button>`;
     dialog(`<h3 style="text-align:center">${tr('Tap the winner')}</h3>${m.state === 'done' ? `<div class="small muted" style="text-align:center;margin-top:4px">${tr('Later matches that haven’t started are reset')}</div>` : ''}
       <div class="row rs">${tile(0)}${tile(1)}</div><div class="small muted" style="text-align:center">${tr('Tap a number to change it')}</div>
-      <div class="row" style="margin-top:16px"><button class="btn sec sm ${s.walkover ? 'on' : ''}" data-act="rwo">${tr('Walkover')}</button><span style="flex:1"></span><button class="btn sec" data-act="close">${tr('Cancel')}</button><button class="btn" data-act="rsave">${tr('Save')}</button></div>`);
+      ${m.state === 'live' || m.state === 'assigned' ? `<div class="row" style="margin-top:12px;justify-content:center;gap:8px">${m.state === 'live' ? (m.board === data.node.id ? `<button class="btn sec sm" data-act="goto">▶ ${tr('Go to match')}</button>` : `<button class="btn sec sm" data-act="openon" data-m="${esc(m.id)}">${tr('Open on board')}</button>`) : ''}<button class="btn sec sm" data-act="rematch" data-m="${esc(m.id)}">${tr('Rematch')}</button></div>` : ''}
+      <div class="row" style="margin-top:16px"><button class="btn sec sm ${s.walkover ? 'on' : ''}" data-act="rwo">${tr('Walkover')}</button><span style="flex:1"></span><button class="btn sec" data-act="close">${tr('Cancel')}</button><button class="btn hold" data-act="hold" data-hold="rsave">${tr('Hold to save')}</button></div>`);
+  }
+
+  /** Rematch: start over at 0-0 on the same board (held, so a stray tap does nothing) */
+  function rematchDialog(id) {
+    const m = T().matches.find(x => x.id === id);
+    if (!m) return;
+    dialog(`<h3>${esc(tr('Start {match} over?', { match: `${m.id} · ${pname(m.sides[0].player)} vs ${pname(m.sides[1].player)}` }))}</h3>
+      <div class="muted">${tr('The score so far is dropped and the board offers Start game again, with bull-off. If the old game still runs in Autodarts, end it there.')}</div>
+      <div class="row" style="margin-top:16px;justify-content:flex-end;gap:8px"><button class="btn sec" data-act="close">${tr('Cancel')}</button><button class="btn hold" data-act="hold" data-hold="rematch" data-m="${esc(m.id)}">${tr('Hold to start over')}</button></div>`);
+  }
+
+  /** Host: match length while the tournament runs; matches already started keep theirs */
+  let lenEdit = null;
+  function lenDialog() {
+    const t = T();
+    lenEdit = { format: t.format, ko_legs: t.ko_legs || 0, semi_legs: t.semi_legs || 0, final_legs: t.final_legs || 0, settings: { legs: t.settings.legs, sets: t.settings.sets } };
+    drawLen();
+  }
+  function drawLen() {
+    const l = lenEdit, f = l.format;
+    const bo = ns => ns.map(n => [n, n, tr('best of {n}', { n: 2 * n - 1 })]);
+    const same = sub => [[0, '=', sub], ...bo([2, 3, 4, 5, 6, 7])];
+    const tiles = [tile('Legs', 'es:legs', +l.settings.sets ? [1, 2, 3, 4, 5, 6, 7].map(n => [n, n, tr('per set')]) : bo([1, 2, 3, 4, 5, 6, 7])),
+      tile('Sets', 'es:sets', [[0, tr('None')], ...bo([1, 2, 3, 4, 5])]),
+      f === 'groups' ? tile(tr('Knockout'), 'el:ko_legs', same(tr('Same as groups'))) : '',
+      ...(f === 'league' || f === 'swiss' ? [] : [tile(tr('Semi-finals'), 'el:semi_legs', same(tr('Like the round before'))), tile(tr('Final'), 'el:final_legs', same(tr('Like the round before')))])].filter(Boolean);
+    dialog(`<h3>${tr('Match length · first to')}</h3><div class="tiles" style="--n:${Math.min(3, tiles.length)}">${tiles.join('')}</div>
+      <div class="small muted" style="margin-top:10px">${tr('Applies to matches that haven’t started.')}</div>
+      <div class="row" style="margin-top:16px;justify-content:flex-end;gap:8px"><button class="btn sec" data-act="close">${tr('Cancel')}</button><button class="btn" data-act="lensave">${tr('Save')}</button></div>`);
+  }
+
+  /** Buttons that act only when held for a second: a stray tap does nothing */
+  let holdTimer = null, held = false;
+  root.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('[data-hold]');
+    if (!el || e.button > 0) return;
+    held = false;
+    el.classList.add('ing');
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => { el.classList.remove('ing'); held = true; holdDone(el); }, 1000);
+  });
+  const holdStop = (e) => {
+    if (e.type === 'pointerleave' && !(e.target.matches && e.target.matches('[data-hold]'))) return;
+    clearTimeout(holdTimer);
+    for (const x of root.querySelectorAll('.ing')) x.classList.remove('ing');
+  };
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) root.addEventListener(ev, holdStop, true);
+  function holdDone(el) {
+    if (el.dataset.hold === 'rsave') {
+      if (sheet.winner < 0) { flash(tr('Tap the winner first')); return; }
+      const id = sheet.id;
+      dialog('');
+      act('result', sheet.walkover ? { match: id, walkover_winner: sheet.winner } : { match: id, legs: sheet.legs }, () => flash(data.role === 'host' ? tr('Score saved') : tr('Sent to the host')));
+    }
+    if (el.dataset.hold === 'rematch') {
+      dialog('');
+      act('rematch', { match: el.dataset.m }, () => flash(data.role === 'host' ? tr('The match starts over') : tr('Sent to the host')));
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1464,11 +1594,13 @@
     if (a === 'mode') { lob.format = v; rerender(); }
     if (a === 'tstep') {
       const [sc, k] = el.dataset.key.split(':');
-      const o = el.dataset.o.split('|'), into = sc === 's' ? lob.settings : lob;
+      const src = sc[0] === 'e' ? lenEdit : lob;
+      const o = el.dataset.o.split('|'), into = sc.endsWith('s') ? src.settings : src;
       const wrap = isNaN(+o[0]);
       let i = o.indexOf(String(into[k])) + +el.dataset.d;
       i = wrap ? (i + o.length) % o.length : Math.min(o.length - 1, Math.max(0, i));
       into[k] = wrap ? o[i] : +o[i];
+      if (src === lenEdit) { drawLen(); return; }
       rerender();
       saveLobby(true);
     }
@@ -1571,13 +1703,18 @@
       drawSheet();
     }
     if (a === 'rwo') { sheet.walkover = !sheet.walkover; drawSheet(); }
-    if (a === 'rsave') {
-      if (sheet.winner < 0) { flash(tr('Tap the winner first')); return; }
-      const id = sheet.id;
-      dialog('');
-      act('result', sheet.walkover ? { match: id, walkover_winner: sheet.winner } : { match: id, legs: sheet.legs });
-    }
     if (a === 'close') dialog('');
+    if (el.dataset.hold && !held) flash(tr('Keep holding the button'));
+    if (a === 'goto') { dialog(''); goGame(data.board.linked || data.board.lost); }
+    if (a === 'openon') { dialog(''); act('open', { match: el.dataset.m }, () => flash(tr('Opening the game on the board'))); }
+    if (a === 'rematch') rematchDialog(el.dataset.m);
+    if (a === 'finok') { const f = data.board.finished; if (f) finSeen = `${f.match}@${f.at}`; rerender(); }
+    if (a === 'len') lenDialog();
+    if (a === 'lensave') {
+      const l = lenEdit;
+      dialog('');
+      act('distances', { legs: l.settings.legs, sets: l.settings.sets, ko_legs: l.ko_legs, semi_legs: l.semi_legs, final_legs: l.final_legs }, () => flash(tr('Match length saved')));
+    }
     if (a === 'help') dialog(helpHtml());
     if (a === 'tv') window.open('http://127.0.0.1:8080/tournament/live', '_blank', 'noopener');
     if (a === 'replay') {
@@ -1591,6 +1728,7 @@
       const t = T(), m = t.matches.find(x => x.id === el.dataset.m);
       const ownTurn = m && m.board === data.node.id && m.state === 'assigned';
       if (data.role === 'host' && m && m.sides.every(sd => sd.player) && !ownTurn && (['done', 'live', 'assigned'].includes(m.state) || (m.state === 'ready' && !playsHere(t)))) resultDialog(m.id);
+      else if (data.role === 'board' && m && m.state === 'done' && m.sides.every(sd => sd.player)) resultDialog(m.id);
       else if (el.dataset.why) flash(el.dataset.why);
       else if (!el.classList.contains('done') && !data.board.linked) { picked = el.dataset.m; rerender(); }
     }

@@ -211,6 +211,16 @@ pub async fn replay(State(s): State<S>, req: Req) -> ApiResult {
     done(s.tournaments.replay(&str_of(&b, "match")), &s)
 }
 
+pub async fn rematch(State(s): State<S>, req: Req) -> ApiResult {
+    let b = req.json()?;
+    done(s.tournaments.rematch(&str_of(&b, "match")), &s)
+}
+
+pub async fn open_match(State(s): State<S>, req: Req) -> ApiResult {
+    let b = req.json()?;
+    done(s.tournaments.open_on_board(&str_of(&b, "match")), &s)
+}
+
 pub async fn started(State(s): State<S>, req: Req) -> ApiResult {
     let b = req.json()?;
     done(s.tournaments.started(&str_of(&b, "match"), &str_of(&b, "ad_match")), &s)

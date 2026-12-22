@@ -89,6 +89,15 @@ struct Agent {
     notice_at: f64,
     last_status: String,
     last_status_at: f64,
+    /// Rematches of the assigned match seen so far: a new one starts the board over
+    restarts: i64,
+    /// Since when the tab is not on the linked game (wall clock); 0 = it is, or nothing is linked
+    off_game_since: f64,
+    /// "Open on board" from the host: the game to open, and a counter so the page opens it once
+    open_ad: String,
+    open_seq: u64,
+    /// The match this board just finished, so screens keep its final score up for a while
+    finished: Value,
 }
 
 #[derive(Default)]
@@ -103,6 +112,8 @@ struct Inner {
     agent: Agent,
     /// Host: the last score seen per live match, for typing in a result the board missed
     last_live: HashMap<String, Value>,
+    /// Host: when each live match's score last changed (a dart, a turn), to spot a stuck board
+    live_changed: HashMap<String, f64>,
     /// This PC's club role: alone, club (keeps the club's players and games) or board; advertised
     /// so boards find the club PC and Settings can list every PC's role
     club: String,
@@ -370,6 +381,7 @@ impl Tournaments {
 
     pub fn local_view(&self) -> Value {
         // The game on this PC's match page, read before the lock (tick() locks in the same order)
+        let paused = self.bridge.as_ref().and_then(|b| b.lock().paused_match().map(str::to_string));
         let game = self.bridge.as_ref().and_then(|b| {
             let st = b.lock();
             let tab = st.tab_url.split("/matches/").nth(1).map(|r| r.split(['/', '?', '#']).next().unwrap_or("").to_string());
@@ -387,7 +399,13 @@ impl Tournaments {
                 if let Some(ms) = v.get_mut("matches").and_then(Value::as_array_mut) {
                     for m in ms.iter_mut() {
                         if m["state"] == "live" || m["state"] == "assigned" {
-                            m["last_live"] = g.last_live.get(m["id"].as_str().unwrap_or("")).cloned().unwrap_or(Value::Null);
+                            let id = m["id"].as_str().unwrap_or("").to_string();
+                            m["last_live"] = g.last_live.get(&id).cloned().unwrap_or(Value::Null);
+                            // Seconds without a dart or a turn (since it went live when nothing came yet)
+                            let since = g.live_changed.get(&id).copied().unwrap_or(0.0).max(m["live_at"].as_f64().unwrap_or(0.0));
+                            if m["state"] == "live" && since > 0.0 {
+                                m["quiet_for"] = json!((now() - since).max(0.0).round());
+                            }
                         }
                     }
                 }
@@ -444,6 +462,9 @@ impl Tournaments {
             "board": {
                 "assignment": assignment, "checklist": a.checklist, "checklist_ok": a.checklist_ok, "lobby_open": a.lobby_open,
                 "linked": a.linked, "live": a.live, "outbox": a.outbox.len(),
+                "lost": a.lost.clone().filter(|l| paused.as_deref() == Some(l.as_str())),
+                "open": if a.open_seq > 0 { json!({"ad": a.open_ad, "seq": a.open_seq}) } else { Value::Null },
+                "finished": if a.finished.is_object() { let mut f = a.finished.clone(); f["age"] = json!((now() - f["at"].as_f64().unwrap_or(0.0)).max(0.0)); f } else { Value::Null },
                 "notice": if now() - a.notice_at < 8.0 { json!(a.notice) } else { Value::Null },
             },
         })
@@ -704,8 +725,17 @@ impl Tournaments {
         })
     }
 
+    /// Set score / walkover, typed on the host or on a board (a board sends it to the host)
     pub fn result(&self, match_id: &str, legs: [i64; 2], walkover_winner: Option<usize>) -> Result<(), String> {
-        self.with_host(|g| {
+        if self.lock().hosted.is_none() {
+            return self.to_host(json!({"t": "set_result", "match": match_id, "legs": legs, "walkover": walkover_winner}));
+        }
+        self.with_host(|g| Self::typed_result(g, match_id, legs, walkover_winner))
+    }
+
+    fn typed_result(g: &mut Inner, match_id: &str, legs: [i64; 2], walkover_winner: Option<usize>) -> Result<(), String> {
+        g.last_live.remove(match_id);
+        {
             let t = g.hosted.as_mut().unwrap();
             let r = match walkover_winner {
                 Some(w) => MatchResult { winner: w.min(1), walkover: true, ..Default::default() },
@@ -727,12 +757,57 @@ impl Tournaments {
                         winner: if legs[0] > legs[1] { 0 } else { 1 },
                         ad_match: prev.as_ref().and_then(|r| r.ad_match.clone()),
                         stats: prev.map(|r| r.stats).unwrap_or_default(),
+                        manual: true,
                         ..Default::default()
                     }
                 }
             };
             engine::set_result(t, match_id, r)
+        }
+    }
+
+    /// A board asks its host to do something; fails when the host can't be reached
+    fn to_host(&self, msg: Value) -> Result<(), String> {
+        let g = self.lock();
+        let j = g.join.as_ref().ok_or("This PC is not in a tournament")?;
+        let tx = j.tx.as_ref().filter(|_| j.status == "approved").ok_or("The host is not reachable right now")?;
+        tx.send(msg.to_string()).map_err(|_| "The host is not reachable right now".to_string())
+    }
+
+    /// Rematch: the match starts over at 0-0 on its board (host or board asks)
+    pub fn rematch(&self, match_id: &str) -> Result<(), String> {
+        if self.lock().hosted.is_none() {
+            return self.to_host(json!({"t": "rematch", "match": match_id}));
+        }
+        self.with_host(|g| {
+            g.last_live.remove(match_id);
+            g.live_changed.remove(match_id);
+            engine::rematch(g.hosted.as_mut().unwrap(), match_id)
         })
+    }
+
+    /// "Go to match" for the board playing it: that board's Autodarts tab opens the game
+    pub fn open_on_board(&self, match_id: &str) -> Result<(), String> {
+        let mut g = self.lock();
+        let (board, ad) = match &g.hosted {
+            Some(t) => {
+                let m = t.get(match_id).ok_or("Unknown match")?;
+                let st = m.board.as_ref().and_then(|b| g.board_status.get(b));
+                let ad = m.ad_match.clone().or_else(|| st.and_then(|s| s["linked"].as_str().map(str::to_string)));
+                (m.board.clone().ok_or("No board plays this match")?, ad.ok_or("The match has no Autodarts game yet")?)
+            }
+            None => {
+                drop(g);
+                return self.to_host(json!({"t": "open", "match": match_id}));
+            }
+        };
+        if board == g.node_id {
+            g.agent.open_ad = ad;
+            g.agent.open_seq += 1;
+            return Ok(());
+        }
+        let tx = g.peers.get(&board).ok_or("That board is offline")?;
+        tx.send(json!({"t": "open", "ad": ad}).to_string()).map_err(|_| "That board is offline".to_string())
     }
 
     pub fn set_distances(&self, legs: i64, sets: i64, ko_legs: i64, semi_legs: i64, final_legs: i64) -> Result<(), String> {
@@ -748,6 +823,7 @@ impl Tournaments {
     pub fn replay(&self, match_id: &str) -> Result<(), String> {
         self.with_host(|g| {
             g.last_live.remove(match_id);
+            g.live_changed.remove(match_id);
             engine::replay(g.hosted.as_mut().unwrap(), match_id)
         })
     }
@@ -920,6 +996,7 @@ impl Tournaments {
             return;
         }
         g.last_live.insert(m.to_string(), status["live"].clone());
+        g.live_changed.insert(m.to_string(), now());
         let msg = json!({"t": "live", "live": Self::live_scores(g)}).to_string();
         for tx in g.peers.values() {
             let _ = tx.send(msg.clone());
@@ -965,6 +1042,29 @@ impl Tournaments {
                 self.host_changed(&mut g);
                 r.err().map(|e| json!({"t": "claimed", "match": mid, "error": e}))
             }
+            "set_result" | "rematch" => {
+                g.hosted.as_ref()?;
+                let mid = v["match"].as_str().unwrap_or("").to_string();
+                let r = if v["t"] == "rematch" {
+                    g.last_live.remove(&mid);
+                    g.live_changed.remove(&mid);
+                    engine::rematch(g.hosted.as_mut().unwrap(), &mid)
+                } else {
+                    let legs = [v["legs"][0].as_i64().unwrap_or(0), v["legs"][1].as_i64().unwrap_or(0)];
+                    Self::typed_result(&mut *g, &mid, legs, v["walkover"].as_u64().map(|w| w as usize))
+                };
+                if r.is_ok() {
+                    self.host_changed(&mut g);
+                }
+                Some(json!({"t": "notice", "text": match r { Ok(()) if v["t"] == "rematch" => format!("{} starts over", mid), Ok(()) => format!("Score saved for {}", mid), Err(e) => e }}))
+            }
+            "open" => {
+                drop(g);
+                if let Err(e) = self.open_on_board(v["match"].as_str().unwrap_or("")) {
+                    return Some(json!({"t": "notice", "text": e}));
+                }
+                None
+            }
             "pick" => {
                 let t = g.hosted.as_mut()?;
                 if engine::set_pick(t, node, v["match"].as_str().unwrap_or("")) {
@@ -989,7 +1089,7 @@ impl Tournaments {
     fn mark_live(&self, g: &mut Inner, node: &str, match_id: Option<&str>, linked: Option<&str>) -> bool {
         let Some(t) = g.hosted.as_mut() else { return false };
         let Some(m) = t.matches.iter_mut().find(|m| m.board.as_deref() == Some(node) && (m.state == "assigned" || m.state == "live")) else { return false };
-        if match_id != Some(m.id.as_str()) {
+        if match_id != Some(m.id.as_str()) || linked.map_or(false, |ad| m.dead_ad.iter().any(|d| d == ad)) {
             return false;
         }
         match (m.state.as_str(), linked) {
@@ -1312,6 +1412,16 @@ impl Tournaments {
                 self.save(g);
                 true
             }
+            "notice" => {
+                g.agent.notice = format!("Host: {}", v["text"].as_str().unwrap_or(""));
+                g.agent.notice_at = now();
+                true
+            }
+            "open" => {
+                g.agent.open_ad = v["ad"].as_str().unwrap_or("").to_string();
+                g.agent.open_seq += 1;
+                true
+            }
             "claimed" => {
                 g.agent.notice = format!("Host: {}", v["error"].as_str().unwrap_or("could not move the match here"));
                 g.agent.notice_at = now();
@@ -1403,7 +1513,18 @@ impl Tournaments {
         };
         let a = &mut g.agent;
         let mid = assign.as_ref().and_then(|x| x["match"].as_str()).map(str::to_string);
-        if mid != a.match_id {
+        let restarts = assign.as_ref().and_then(|x| x["restarts"].as_i64()).unwrap_or(0);
+        if mid != a.match_id || (mid.is_some() && restarts != a.restarts) {
+            // A rematch (or another match): the game this board followed is never linked again
+            if mid == a.match_id {
+                info!("Tournament match {} starts over (rematch)", mid.as_deref().unwrap_or(""));
+                for ad in [a.linked.take(), a.lost.take()].into_iter().flatten() {
+                    if !a.done_ad.contains(&ad) {
+                        a.done_ad.push(ad);
+                    }
+                }
+            }
+            a.restarts = restarts;
             a.match_id = mid.clone();
             a.linked = None;
             a.live = Value::Null;
@@ -1414,6 +1535,15 @@ impl Tournaments {
         let linked_before = a.linked.clone();
         let mut result: Option<(String, MatchResult)> = None;
         if let Some(asg) = &assign {
+            for ad in asg["dead"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                if !a.done_ad.iter().any(|d| d == ad) {
+                    a.done_ad.push(ad.to_string());
+                }
+                if a.linked.as_deref() == Some(ad) {
+                    a.linked = None;
+                    a.live = Value::Null;
+                }
+            }
             let (cl, ok) = agent::checklist(asg, lobby.as_ref());
             a.checklist = cl;
             a.checklist_ok = ok;
@@ -1453,6 +1583,9 @@ impl Tournaments {
                 match ls {
                     Some(s) if is_match_over(s) => {
                         if let Some(r) = agent::result_of(asg, s, &linked) {
+                            // Screens keep this final score up until the host has the result and a bit longer
+                            let names: Vec<Value> = asg["players"].as_array().into_iter().flatten().map(|p| p["name"].clone()).collect();
+                            a.finished = json!({"match": mid, "ad": linked, "players": names, "legs": r.legs, "sets": r.legs, "winner": r.winner, "at": now()});
                             result = Some((mid.clone().unwrap_or_default(), r));
                         }
                         a.done_ad.push(linked.clone());
@@ -1489,7 +1622,14 @@ impl Tournaments {
             a.lobby_open = lobby.is_some();
         }
         let relinked = a.linked != linked_before;
-        let status = json!({"t": "status", "match": mid, "linked": a.linked, "live": a.live, "checklist_ok": a.checklist_ok, "lobby_open": a.lobby_open, "bridge": open});
+        // The tab left the linked game (another page, or Autodarts was closed and opened again)
+        let on_game = a.linked.is_none() || tab_match.is_some() && tab_match == a.linked;
+        if on_game {
+            a.off_game_since = 0.0;
+        } else if a.off_game_since == 0.0 {
+            a.off_game_since = now();
+        }
+        let status = json!({"t": "status", "match": mid, "linked": a.linked, "live": a.live, "checklist_ok": a.checklist_ok, "lobby_open": a.lobby_open, "bridge": open, "off_game_since": a.off_game_since});
         if g.hosted.is_some() {
             g.board_status.insert(me.clone(), status.clone());
             Self::note_live(g, &status);

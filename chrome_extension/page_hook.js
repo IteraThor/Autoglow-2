@@ -37,12 +37,15 @@
   window.addEventListener('popstate', postUrl);
 
   // The Local Tournament's Start game opens Play from the match page through Autodarts' own router,
-  // like its links do: no page load, so no "Leave site?" question. Play is the only page it opens.
+  // like its links do: no page load, so no "Leave site?" question. Play and the board's own running
+  // match (Go to match, and going back to it by itself) are the only pages it opens.
   // A finished match skips Autodarts' "End this game?" question, as its own Finish button does.
   window.addEventListener('message', (ev) => {
-    if (ev.source !== window || !ev.data || ev.data.source !== 'autoglow-nav' || ev.data.to !== '/play') return;
+    if (ev.source !== window || !ev.data || ev.data.source !== 'autoglow-nav') return;
+    const to = ev.data.to;
+    if (to !== '/play' && !/^\/matches\/[A-Za-z0-9-]+$/.test(to || '')) return;
     const router = window.__TSR_ROUTER__;
-    if (router && typeof router.navigate === 'function') router.navigate({ to: '/play', ignoreBlocker: ev.data.finished === true });
+    if (router && typeof router.navigate === 'function') router.navigate({ to, ignoreBlocker: ev.data.finished === true });
   });
 
   // --- Local Tournament "Start game" (the user allowed this on 2026-11-14) ---

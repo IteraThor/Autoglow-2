@@ -278,6 +278,8 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
         .route("/api/tournament/distances", post(tournament_routes::distances))
         .route("/api/tournament/assign", post(tournament_routes::assign))
         .route("/api/tournament/replay", post(tournament_routes::replay))
+        .route("/api/tournament/rematch", post(tournament_routes::rematch))
+        .route("/api/tournament/open", post(tournament_routes::open_match))
         .route("/api/tournament/claim", post(tournament_routes::claim))
         .route("/api/tournament/pick", post(tournament_routes::pick))
         .route("/api/tournament/end-remote", post(tournament_routes::end_remote))

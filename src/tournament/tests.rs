@@ -642,3 +642,32 @@ fn league_and_swiss_ignore_the_draw() {
         assert_eq!(create(&s, "t", 0.0).unwrap().draw, "list", "{format}");
     }
 }
+
+#[test]
+fn a_rematch_starts_over_on_the_same_board_and_drops_the_old_game() {
+    let mut t = create(&spec("single_ko", 4), "t", 0.0).unwrap();
+    with_boards(&mut t, 2);
+    schedule(&mut t);
+    let i = t.matches.iter().position(|m| m.state == "assigned").unwrap();
+    let (id, board) = (t.matches[i].id.clone(), t.matches[i].board.clone());
+    t.matches[i].state = "live".into();
+    t.matches[i].ad_match = Some("ad-1".into());
+    rematch(&mut t, &id).unwrap();
+    schedule(&mut t);
+    let m = t.get(&id).unwrap();
+    assert_eq!((m.state.as_str(), m.board.clone(), m.ad_match.clone()), ("assigned", board.clone(), None));
+    assert_eq!((m.restarts, m.dead_ad.clone()), (1, vec!["ad-1".to_string()]));
+    // The board sees the rematch and the dropped game in its assignment
+    let a = assignment_for(&t, board.as_deref().unwrap()).unwrap();
+    assert_eq!((a["restarts"].clone(), a["dead"].clone()), (json!(1), json!(["ad-1"])));
+    // A board that is gone hands the rematch on to another board
+    let j = t.matches.iter().position(|m| m.id == id).unwrap();
+    t.matches[j].state = "live".into();
+    t.boards.iter_mut().find(|b| Some(&b.node_id) == board.as_ref()).unwrap().online = false;
+    rematch(&mut t, &id).unwrap();
+    assert_eq!((t.get(&id).unwrap().state.as_str(), t.get(&id).unwrap().board.clone()), ("ready", None));
+    // A finished match can't be started over: its score is corrected instead
+    set_result(&mut t, &id, MatchResult { legs: [2, 1], winner: 0, manual: true, ..Default::default() }).unwrap();
+    assert!(rematch(&mut t, &id).is_err());
+    assert!(t.get(&id).unwrap().result.as_ref().unwrap().manual);
+}

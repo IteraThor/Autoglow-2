@@ -315,6 +315,16 @@ impl BridgeState {
         self.match_id.as_deref()
     }
 
+    /// A match AutoGlow lost sight of without an end (Autodarts closed or left): it can go on
+    pub fn paused_match(&self) -> Option<&str> {
+        self.paused_match_id.as_deref()
+    }
+
+    /// The Autodarts match whose page the tab shows (/matches/<id>)
+    pub fn tab_match(&self) -> Option<String> {
+        self.tab_url.split("/matches/").nth(1).map(|r| r.split(['/', '?', '#']).next().unwrap_or("").to_string()).filter(|x| !x.is_empty())
+    }
+
     fn set_match(&mut self, v: Option<String>) {
         if v.is_none() {
             if let Some(m) = self.match_id.take() {
@@ -628,6 +638,16 @@ impl BridgeState {
                     let mut e = DartEvent::new(DartEventType::GameStart);
                     e.board_id = self.first_board();
                     self.emit(e);
+                }
+            }
+        }
+        // The tab shows another game than the one followed (an old game was never finished or aborted,
+        // and a new one was started): the game on screen wins, so its darts and result count
+        if let (Some(m), Some(cur)) = (from_topic.clone(), self.match_id.clone()) {
+            if m != cur && self.tab_match().as_deref() == Some(m.as_str()) {
+                self.adopt_match(&m, &format!("The Autodarts tab shows match {} -> following it instead of {}", m, cur));
+                if let Some(data) = self.match_cache.iter().find(|(k, _)| *k == m).map(|(_, v)| v.clone()) {
+                    self.extract_and_set_players(&data);
                 }
             }
         }

@@ -475,3 +475,35 @@ fn studio_winner_follows_the_bull_off_reorder() {
     assert_eq!(board["players"][w]["name"], json!("THOR"));
     assert_eq!(board["players"][w]["legs"], json!(1));
 }
+
+#[test]
+fn the_bridge_follows_the_game_the_tab_shows() {
+    // Tonight's club problem: an old game was left unfinished and a new one started; the new one must count
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let state = |id: &str, legs: [i64; 2]| {
+            json!({"type": "ws", "message": {"channel": "autodarts.matches", "topic": format!("{}.state", id), "data": {
+                "id": id, "variant": "X01", "legs": 3, "settings": {"baseScore": 501},
+                "players": [{"name": "A", "index": 0}, {"name": "B", "index": 1}],
+                "scores": [{"legs": legs[0]}, {"legs": legs[1]}], "gameScores": [501, 501], "player": 0, "round": 1, "leg": 1,
+                "turns": [{"id": format!("{}-t", id), "playerId": "x", "throws": []}], "finished": false}}})
+        };
+        let bridge = AutodartsBridge::new("");
+        let src = bridge.attach().await;
+        bridge.ingest(src, &json!({"type": "tab", "attached": true, "url": "https://play.autodarts.com/matches/old"})).await;
+        bridge.ingest(src, &state("old", [0, 0])).await;
+        assert_eq!(bridge.active_match_id().as_deref(), Some("old"));
+        // Messages of another game while the tab still shows the old one are ignored
+        bridge.ingest(src, &state("other", [0, 0])).await;
+        assert_eq!(bridge.active_match_id().as_deref(), Some("old"));
+        // The tab opens the new game: it is followed from then on
+        bridge.ingest(src, &json!({"type": "tab", "attached": true, "url": "https://play.autodarts.com/matches/new"})).await;
+        bridge.ingest(src, &state("new", [1, 0])).await;
+        assert_eq!(bridge.active_match_id().as_deref(), Some("new"));
+        assert_eq!(bridge.current_players(), vec!["A".to_string(), "B".to_string()]);
+        // Back to the old game's page: followed again (it was never finished)
+        bridge.ingest(src, &json!({"type": "tab", "attached": true, "url": "https://play.autodarts.com/matches/old"})).await;
+        bridge.ingest(src, &state("old", [0, 1])).await;
+        assert_eq!(bridge.active_match_id().as_deref(), Some("old"));
+    });
+}
