@@ -167,7 +167,8 @@ async function setHolder(remove) {
   }
 }
 
-// Settings › Autodarts: Autodarts' own Tournaments and Stats menu items, shown or hidden by the AutoGlow Bridge
+// Settings › Autodarts: Autodarts' own Tournaments and Stats menu items and its start page's player card,
+// shown or hidden by the AutoGlow Bridge
 function showMenuItems(s) {
   document.querySelectorAll('[data-menu-item]').forEach(group => {
     const hide = !!s[group.dataset.menuItem];
@@ -180,7 +181,7 @@ async function setMenuItem(key, hide) {
   showMenuItems({ [key]: hide });
   try {
     showMenuItems(await api.post('/api/tournament/lobby-settings', { [key]: hide }));
-    toast.success(hide ? 'Hidden in the Autodarts menu' : 'Shown in the Autodarts menu');
+    toast.success(hide ? 'Hidden in Autodarts' : 'Shown in Autodarts');
   } catch (e) {
     showMenuItems(before);
     toast.error(e.message || 'Could not save');

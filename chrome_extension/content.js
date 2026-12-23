@@ -227,8 +227,6 @@ function placeWledButton() {
 // window they meet. Then the logo goes and the menu moves to the left edge to make room.
 const tightStyle = document.createElement('style');
 tightStyle.textContent = 'header[data-autoglow-tight] > a:first-child { visibility: hidden !important; } '
-  // the account holder's stats card on the start page; not Autodarts' Levels card (same class, links to /levels)
-  + 'html[data-autoglow-home] main [class*="container/card"]:not(:has(a[href="/levels"])):not([class*="container/card"] *) { display: none !important; } '
   + 'header[data-autoglow-tight] > nav { left: var(--ag-nav-left, 16px) !important; transform: none !important; translate: none !important; } '
   // Still too narrow without the logo: less room between the items, then a smaller font
   + 'header[data-autoglow-squeeze] > nav { gap: 14px !important; } '
@@ -269,25 +267,33 @@ function markHome() {
 }
 setInterval(() => { placeWledButton(); fitHeader(); markHome(); }, 500);
 markHome();
+// Before the start page is drawn, so a hidden player card doesn't flash up. Leaving it is left to the timer:
+// the old page stays up until the new one has loaded.
+window.navigation?.addEventListener('currententrychange', () => { if (location.pathname === '/') markHome(); });
 window.addEventListener('resize', fitHeader);
 document.addEventListener('DOMContentLoaded', placeWledButton);
 
 // -----------------------------------------------------------------------------
-// Autodarts' own Tournaments and Stats menu items: hidden when AutoGlow › Settings › Autodarts says so
-// (src/lobby.rs, shown by default). The menu is the bar at the top, or the tab bar at the bottom on a
-// narrow screen. The last answer is kept, so a hidden item doesn't flash up while AutoGlow is asked.
+// Autodarts' own Tournaments and Stats menu items and the player card on its start page: hidden when
+// AutoGlow › Settings › Autodarts says so (src/lobby.rs, shown by default). The menu is the bar at the top,
+// or the tab bar at the bottom on a narrow screen. The last answer is kept, so a hidden item doesn't flash
+// up while AutoGlow is asked.
 // -----------------------------------------------------------------------------
-const MENU_ITEMS = { hide_tournaments: '/tournaments', hide_stats: '/statistics' };
+const menuItem = (path) => `header nav a[href="${path}"], footer nav a[href="${path}"]`;
+const HIDEABLE = {
+  hide_tournaments: menuItem('/tournaments'),
+  hide_stats: menuItem('/statistics'),
+  // The account holder's name and averages; not Autodarts' Levels card (same class, links to /levels)
+  hide_player_card: 'html[data-autoglow-home] main [class~="@container/card"]:not(:has(a[href="/levels"])):not([class~="@container/card"] *)',
+};
 const MENU_KEY = 'autoglow-menu-items';
 const MENU_ASK_MS = 10000;
 const menuStyle = document.createElement('style');
 menuStyle.id = 'autoglow-menu-items';
 
 function applyMenuItems(s) {
-  const hidden = Object.keys(MENU_ITEMS).filter(k => s && s[k] === true);
-  menuStyle.textContent = hidden.length
-    ? `${hidden.map(k => `header nav a[href="${MENU_ITEMS[k]}"], footer nav a[href="${MENU_ITEMS[k]}"]`).join(', ')} { display: none !important; }`
-    : '';
+  const hidden = Object.keys(HIDEABLE).filter(k => s && s[k] === true);
+  menuStyle.textContent = hidden.length ? `${hidden.map(k => HIDEABLE[k]).join(', ')} { display: none !important; }` : '';
   if (!menuStyle.isConnected) (document.head || document.documentElement).appendChild(menuStyle);
   return hidden;
 }

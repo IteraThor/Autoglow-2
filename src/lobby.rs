@@ -2,13 +2,14 @@
 // (chrome_extension/players.js, content.js). Kept in tournament/lobby.json.
 //   remove_holder: a new lobby starts without the account holder (Autodarts puts them in). Off by default.
 //   hide_tournaments, hide_stats: Autodarts' own Tournaments and Stats items leave its menu. Off by default.
+//   hide_player_card: the account holder's card (name, averages) leaves Autodarts' start page. Off by default.
 
 use crate::storage::{project_root, write_atomic};
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 
 /// Every option; all off by default
-pub const KEYS: [&str; 3] = ["remove_holder", "hide_tournaments", "hide_stats"];
+pub const KEYS: [&str; 4] = ["remove_holder", "hide_tournaments", "hide_stats", "hide_player_card"];
 
 fn file() -> PathBuf {
     project_root().join("tournament").join("lobby.json")
