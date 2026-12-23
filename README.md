@@ -32,6 +32,12 @@ AutoGlow receives live game events from the **AutoGlow Bridge** extension while 
 
 The icon shows **ON** while AutoGlow receives the game. The extension only reads the data the Autodarts page already gets. It never sends anything to Autodarts and never reads your login.
 
+## LED matrix
+An LED matrix (WS281x, for example 8×8, 16×16, 32×8 or several panels in a chain) on a WLED controller shows scores, checkouts, names and dart animations during the game.
+
+1. **Setup › Controllers › Run guided setup:** choose **Matrix** for its pin, then the size and the wiring. A test picture on the matrix shows when the wiring is right.
+2. **Matrix** in the menu: pick a ready-made show, or tap a moment (180, bust, leg won, …) and pick its animation.
+
 ## Studio on TVs and other screens
 Open **`http://<this PC>/tv`** on any screen, or scan the QR code in **Studio › Screens**. It picks what the screen can play and remembers it: the full page (PCs, phones, new TVs), a lighter page, or one video drawn by this PC (any TV that plays video). **Studio › Screens** shows every open screen as green, yellow or red and switches a screen's mode without its remote.
 

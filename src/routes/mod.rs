@@ -23,6 +23,7 @@ mod dashboard_routes;
 mod flow_routes;
 mod hub;
 mod misc_routes;
+mod matrix_routes;
 mod overlay_routes;
 mod power;
 mod preset_routes;
@@ -249,6 +250,13 @@ pub fn register(mut r: Router<S>, web_dir: &Path) -> Router<S> {
         .route("/api/club-screen/logo", post(club_screen_routes::logo_upload))
         .route("/api/club-screen/logo/{name}", get(club_screen_routes::logo))
         .route("/api/club-screen/hold", post(club_screen_routes::hold))
+        .route("/api/matrix", get(matrix_routes::get))
+        .route("/api/matrix/show", post(matrix_routes::save))
+        .route("/api/matrix/preset", get(matrix_routes::get_preset))
+        .route("/api/matrix/render", post(matrix_routes::render))
+        .route("/api/matrix/live", get(matrix_routes::live))
+        .route("/api/matrix/try", post(matrix_routes::try_out))
+        .route("/api/matrix/wiring", post(matrix_routes::wiring))
         .route("/api/overlay", get(overlay_routes::get).post(overlay_routes::post))
         .route("/api/look", get(studio_routes::get_look).post(studio_routes::post_look))
         .route("/api/tournament/overlay-logo", get(tournament_routes::overlay_logo))

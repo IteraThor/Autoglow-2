@@ -14,6 +14,9 @@ function activatePane(targetId) {
   const overlayOpen = !!document.querySelector('.overlay-page.active');
   if (overlayOpen && targetId !== 'tab-overlay' && window.leaveOverlay) window.leaveOverlay();
 
+  const matrixOpen = !!document.querySelector('.matrix-page.active');
+  if (matrixOpen && targetId !== 'tab-matrix' && window.leaveMatrix) window.leaveMatrix();
+
   const pane = document.getElementById(targetId);
   if (pane) pane.classList.add('active');
 
@@ -22,6 +25,7 @@ function activatePane(targetId) {
   if (targetId.startsWith('tab-studio') && window.renderStudio) window.renderStudio(targetId);
   if (targetId === 'tab-dashboard' && window.renderDashboard) window.renderDashboard();
   if (targetId === 'tab-clubstats' && window.renderClubStats) window.renderClubStats();
+  if (targetId === 'tab-matrix' && window.renderMatrix) window.renderMatrix();
   if (targetId === 'tab-overlay' && window.renderOverlay) window.renderOverlay();
   if (targetId === 'tab-players' && window.renderPlayers) window.renderPlayers();
   if (targetId === 'tab-settings' && window.renderNetwork) window.renderNetwork();

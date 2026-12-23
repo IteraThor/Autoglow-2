@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::engine::is_pwm_segment;
+use crate::matrix::layout::MatrixLayout;
 use crate::models::{is_pwm_output, DeviceConfig, EffectConfig, ProtocolMode, RGBColor, ANIMATIONS};
 use crate::wled_layout::{segments_from_wled, unique_ranges};
 
@@ -64,6 +65,8 @@ pub async fn wled_update(State(s): State<S>, req: Req) -> ApiResult {
         let mut found = false;
         for dev in cfg.devices.iter_mut().filter(|d| d.ip == ip) {
             found = true;
+            // A panel WLED knows as 2D stays one, whether or not the page sent its rows
+            let panel = dev.segments.iter().filter_map(|x| x.matrix.as_ref()).find(|m| m.wled2d).map(|m| json!({"leds": {"matrix": {"w": m.width(), "h": m.height()}}}));
             if let Some(n) = &name {
                 dev.name = n.clone();
             }
@@ -90,7 +93,7 @@ pub async fn wled_update(State(s): State<S>, req: Req) -> ApiResult {
             }
             if !seg_data.is_empty() {
                 let hw_ref = hw_ins.clone().filter(|h| !h.is_empty()).unwrap_or_else(|| dev.hw_ins.clone());
-                dev.segments = segments_from_wled(&seg_data, &hw_ref, &dev.segments);
+                dev.segments = segments_from_wled(&seg_data, &hw_ref, &dev.segments, panel.as_ref());
             }
         }
         if !found {
@@ -100,7 +103,7 @@ pub async fn wled_update(State(s): State<S>, req: Req) -> ApiResult {
             d.udp_port = safe_int(udp_port.as_ref(), 21324);
             d.rgb_count = rgb_count(&hw);
             d.pwm_index = hw.iter().find(|h| is_pwm_output(h)).map(|p| safe_int(p.get("start"), 45));
-            d.segments = if seg_data.is_empty() { Vec::new() } else { segments_from_wled(&seg_data, &hw, &[]) };
+            d.segments = if seg_data.is_empty() { Vec::new() } else { segments_from_wled(&seg_data, &hw, &[], None) };
             d.hw_ins = hw;
             cfg.devices.push(d);
         }
@@ -110,6 +113,15 @@ pub async fn wled_update(State(s): State<S>, req: Req) -> ApiResult {
         return Err(AppError::persistence("Failed to persist configuration to disk"));
     }
     s.engine.sync_drivers(&snap);
+    for sg in snap.devices.iter().filter(|d| d.ip == ip).flat_map(|d| &d.segments).filter(|x| x.matrix.as_ref().map_or(false, |m| m.wled2d)) {
+        for out in state.get_mut("seg").and_then(Value::as_array_mut).into_iter().flatten().filter(|o| safe_int(o.get("id"), -1) == sg.id) {
+            for (k, v) in crate::wled_layout::wled_bounds(sg) {
+                out[k] = json!(v);
+            }
+        }
+    }
+    matrix_routes::stop_wiring(&ip);
+    s.engine.matrix.pause(&s.engine, &ip, 6.0).await;
     let st = state.as_object().cloned();
     let ip2 = ip.clone();
     let res = tokio::task::spawn_blocking(move || wled::apply_wled_mutations(&ip2, name.as_deref(), hw_ins, st.as_ref(), 3.0)).await;
@@ -172,17 +184,22 @@ pub async fn segment_shape(State(s): State<S>, req: Req) -> ApiResult {
     let data = req.json()?;
     let ip = non_empty(data.get("ip")).map(py_str).unwrap_or_default().trim().to_string();
     let seg_id = safe_int(data.get("segment_id"), -1);
-    let line = match data.get("shape").and_then(Value::as_str) {
-        Some("line") => true,
-        Some("loop") => false,
-        _ => return Err(AppError::validation("Choose Loop or Line.").field("shape")),
+    let shape = data.get("shape").and_then(Value::as_str).unwrap_or("").to_string();
+    let matrix = match shape.as_str() {
+        "line" | "loop" => None,
+        "matrix" => Some(MatrixLayout::from_value(data.get("matrix")).ok_or_else(|| AppError::validation("That matrix size is not possible.").field("matrix"))?),
+        _ => return Err(AppError::validation("Choose Loop, Line or Matrix.").field("shape")),
     };
     let mut snap = {
         let mut c = s.engine.cfg();
         let mut found = false;
         for d in c.devices.iter_mut().filter(|d| d.ip == ip) {
             for sg in d.segments.iter_mut().filter(|x| x.id == seg_id) {
-                sg.line = line;
+                if let Some(m) = matrix.as_ref().filter(|m| m.count() != sg.length) {
+                    return Err(AppError::validation(format!("A {} by {} matrix has {} LEDs, this segment {}.", m.width(), m.height(), m.count(), sg.length)).field("matrix"));
+                }
+                sg.line = shape == "line";
+                sg.matrix = matrix.clone();
                 found = true;
             }
         }
@@ -195,7 +212,7 @@ pub async fn segment_shape(State(s): State<S>, req: Req) -> ApiResult {
         return Err(AppError::persistence("AutoGlow could not save the shape."));
     }
     s.engine.sync_drivers(&snap);
-    ok(json!({"status": "ok", "shape": if line { "line" } else { "loop" }}))
+    ok(json!({"status": "ok", "shape": shape}))
 }
 
 /// How bright one controller's light strips are during a game (0..255); shows at once during a game
@@ -317,6 +334,7 @@ pub async fn preview_wled_state(State(s): State<S>, req: Req) -> ApiResult {
     if ip.is_empty() {
         return Err(AppError::validation("No IP specified").field("ip"));
     }
+    s.engine.matrix.pause(&s.engine, &ip, 60.0).await;
     if s.engine.protocol_mode() == ProtocolMode::ActiveUdp {
         info!("Live preview requested while in UDP mode -> Releasing UDP stream to allow HTTP state preview...");
         s.engine.set_protocol_mode(ProtocolMode::IdleHttp).await;
@@ -345,6 +363,8 @@ pub async fn setup_preview(State(s): State<S>, req: Req) -> ApiResult {
         Some(Value::Object(o)) => Some(o.clone()),
         _ => return Err(AppError::validation("state must be an object").field("state")),
     };
+    matrix_routes::stop_wiring(&ip);
+    s.engine.matrix.pause(&s.engine, &ip, 120.0).await;
     if s.engine.protocol_mode() == ProtocolMode::ActiveUdp {
         s.engine.set_protocol_mode(ProtocolMode::IdleHttp).await;
     }

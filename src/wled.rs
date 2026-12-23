@@ -112,12 +112,12 @@ pub fn fetch_live_device_info(ip: &str, timeout: f64) -> Value {
     let state = data.get("state").unwrap_or(&empty);
     let info = data.get("info").unwrap_or(&empty);
     let mut live = Vec::new();
-    for (idx, s) in arr(state.get("seg")).iter().enumerate() {
+    for (idx, s) in crate::wled_layout::segments_in_leds(arr(state.get("seg")), Some(info)).iter().enumerate() {
         let seg_id = s.get("id").cloned().unwrap_or(json!(idx));
         let start = s.get("start").cloned().unwrap_or(json!(0));
         let stop = s.get("stop").cloned().unwrap_or(json!(0));
         let st_i = safe_int(Some(&start), 0);
-        let len = s.get("len").cloned().unwrap_or(json!(0.max(safe_int(Some(&stop), 0) - st_i)));
+        let len = s.get("len").filter(|_| s.get("stopY").is_none()).cloned().unwrap_or(json!(0.max(safe_int(Some(&stop), 0) - st_i)));
         let name = non_empty(s.get("n")).cloned().unwrap_or_else(|| json!(format!("Segment {}", py_str(&seg_id))));
         let mut hw_type = "WS281x".to_string();
         let mut gpio = String::new();
@@ -710,7 +710,10 @@ pub fn sync_ensure_mso(c: &DeviceConfig) -> bool {
             let seg_res = (|| -> Result<(), String> {
                 let live = get_json(&format!("http://{}/json/state", ip), 1.0)?;
                 let live_segs = arr(live.get("seg"));
-                let mut recover = live_segs.len() < c.segments.len() || live_segs.first().and_then(|s| s.get("stop")) != Some(&json!(c.segments[0].length));
+                let mut recover = live_segs.len() < c.segments.len() || live_segs.first().and_then(|s| s.get("stop")) != Some(&json!(match c.segments[0].matrix.as_ref().filter(|m| m.wled2d) {
+                    Some(m) => m.width(),
+                    None => c.segments[0].length,
+                }));
                 if !recover {
                     if let Ok(p) = get_json(&format!("http://{}/presets.json", ip), 1.0) {
                         let empty = json!({});
@@ -727,8 +730,12 @@ pub fn sync_ensure_mso(c: &DeviceConfig) -> bool {
                         .segments
                         .iter()
                         .map(|s| {
-                            json!({"id": s.id, "start": s.start, "stop": s.start + s.length, "of": s.offset, "n": sanitize_wled_name(&s.name),
-                                   "on": true, "bri": if s.id == 0 { 255 } else { c.default_pwm_brightness }})
+                            let mut p = json!({"id": s.id, "of": s.offset, "n": sanitize_wled_name(&s.name),
+                                   "on": true, "bri": if s.id == 0 { 255 } else { c.default_pwm_brightness }});
+                            for (k, v) in crate::wled_layout::wled_bounds(s) {
+                                p[k] = json!(v);
+                            }
+                            p
                         })
                         .collect();
                     post_json(&format!("http://{}/json/state", ip), &json!({"seg": seg_payload, "psave": 1, "ib": true, "sb": true, "v": true}), 1.0)?;
@@ -888,6 +895,10 @@ struct DriverState {
     current_pwm: i64,
     channels: BTreeMap<i64, Chan>,
     mode: ProtocolMode,
+    /// What the matrices on this controller show, by segment
+    matrix: Vec<(i64, Arc<crate::matrix::Panel>)>,
+    /// Streaming only for the matrices' idle pages: no game is on
+    matrix_idle: bool,
     feeder: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -912,6 +923,8 @@ impl WledDriver {
                 target_ips: targets,
                 channels: BTreeMap::new(),
                 mode: ProtocolMode::IdleHttp,
+                matrix: Vec::new(),
+                matrix_idle: false,
                 feeder: None,
             }),
             led: Shared::new(),
@@ -947,6 +960,7 @@ impl WledDriver {
         let bri = s.config.game_pwm_brightness.or(spotlight).unwrap_or(s.config.default_pwm_brightness);
         s.current_pwm = clamp(bri, 0, 255);
         s.mode = ProtocolMode::ActiveUdp;
+        s.matrix_idle = false;
         info!("Transitioned to ACTIVE_UDP mode (Spotlight brightness: {})", s.current_pwm);
         true
     }
@@ -968,6 +982,8 @@ impl WledDriver {
                 ch.transient = None;
                 ch.clear_flow();
             }
+            s.matrix.clear();
+            s.matrix_idle = false;
             self.stop_feeder(&mut s);
             if s.target_ips.is_empty() {
                 vec![s.config.ip.clone()]
@@ -1210,6 +1226,7 @@ impl WledDriver {
             ch.transient = None;
             ch.clear_flow();
         }
+        s.matrix.clear();
         self.stop_feeder(&mut s);
     }
 
@@ -1218,12 +1235,55 @@ impl WledDriver {
         self.stop_feeder(&mut s);
     }
 
+    pub fn matrix_idle(&self) -> bool {
+        self.lock().matrix_idle
+    }
+
+    pub fn set_matrix_idle(&self) {
+        self.lock().matrix_idle = true;
+    }
+
+    /// What the matrices show from now on, by segment; needs the stream
+    pub fn matrix_show(self: &Arc<Self>, panels: Vec<(i64, Arc<crate::matrix::Panel>)>) {
+        {
+            let mut s = self.lock();
+            if s.mode != ProtocolMode::ActiveUdp {
+                return;
+            }
+            s.matrix = panels;
+        }
+        self.ensure_broadcast();
+    }
+
     /// The scene the LED thread renders from; finished parts are cleared first
     fn scene(s: &mut DriverState) -> Scene {
         let now = wall();
         let cfg = s.config.clone();
         let mut channels = Vec::new();
-        for (id, ch) in s.channels.iter_mut() {
+        for (id, panel) in &s.matrix {
+            let (start, stop) = segment_bounds(&cfg, *id);
+            channels.push(led_thread::Channel {
+                id: *id,
+                start,
+                stop,
+                offset: 0,
+                line: false,
+                baseline: None,
+                baseline_start: 0.0,
+                transient: None,
+                transient_start: 0.0,
+                transient_duration: 0.0,
+                last_color: None,
+                flow: false,
+                flow_session: 0,
+                fade: None,
+                overlay: None,
+                locator: None,
+                matrix: Some(Arc::clone(panel)),
+            });
+        }
+        let panels: Vec<i64> = s.matrix.iter().map(|m| m.0).collect();
+        for (id, ch) in s.channels.iter_mut().filter(|(id, _)| !panels.contains(id)) {
             if ch.transient.is_some() && now - ch.transient_start >= ch.transient_duration {
                 ch.transient = None;
             }
@@ -1280,6 +1340,7 @@ impl WledDriver {
                 } else {
                     None
                 },
+                matrix: None,
             });
         }
         let targets: Vec<String> = (if s.target_ips.is_empty() { vec![cfg.ip.clone()] } else { s.target_ips.clone() }).into_iter().filter(|i| !i.is_empty()).collect();

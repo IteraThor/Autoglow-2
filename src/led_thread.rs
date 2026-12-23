@@ -48,6 +48,8 @@ pub struct Channel {
     pub fade: Option<Fade>,
     pub overlay: Option<Overlay>,
     pub locator: Option<Locator>,
+    /// A panel of LEDs with its picture; nothing else is drawn on it
+    pub matrix: Option<Arc<crate::matrix::Panel>>,
 }
 
 /// A look blending in from the previous picture (frozen frame) or the previous look
@@ -211,6 +213,16 @@ pub fn compose(scene: &Scene, frame: i64, t0: f64, fire: &mut FireState, last_co
         let stop = ch.stop.min(total);
         let seg_len = stop - start;
         if seg_len <= 0 {
+            continue;
+        }
+
+        if let Some(panel) = &ch.matrix {
+            any_active = true;
+            ranges.push((start, stop));
+            let picture = panel.frame(t0);
+            let n = picture.len().min((seg_len * 3) as usize);
+            let at = (start * 3) as usize;
+            buf[at..at + n].copy_from_slice(&picture[..n]);
             continue;
         }
 

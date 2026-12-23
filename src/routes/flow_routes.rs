@@ -10,7 +10,7 @@ use crate::models::{EffectConfig, ProtocolMode};
 
 const MAX_NAME: usize = 40;
 
-fn match_running(s: &S) -> bool {
+pub fn match_running(s: &S) -> bool {
     s.engine.autodarts.as_ref().map_or(false, |a| {
         let st = a.lock();
         st.active_match_id().is_some() && !st.match_finished()
@@ -35,6 +35,16 @@ fn opt_int(v: Option<&Value>) -> Result<Option<i64>, AppError> {
     }
 }
 
+fn shape_name(sg: &crate::models::SegmentConfig) -> &'static str {
+    if sg.matrix.is_some() {
+        "matrix"
+    } else if sg.line {
+        "line"
+    } else {
+        "loop"
+    }
+}
+
 /// Every controller and its light strips, with the flow profile each one plays
 fn lights(s: &S) -> Vec<Value> {
     let flows = &s.engine.flows;
@@ -51,7 +61,7 @@ fn lights(s: &S) -> Vec<Value> {
                     .map(|sg| {
                         let pwm = is_pwm_segment(sg);
                         json!({"id": sg.id, "name": sg.name, "gpio": sg.gpio, "start": sg.start, "length": sg.length, "role": sg.role,
-                               "light_strip": pwm, "clockwise": sg.clockwise, "locator": sg.locator, "shape": if sg.line { "line" } else { "loop" },
+                               "light_strip": pwm, "clockwise": sg.clockwise, "locator": sg.locator, "shape": shape_name(sg), "matrix": sg.matrix.as_ref().map(|m| m.to_value()),
                                "profile": if pwm { Value::Null } else { json!(flows.profile_name_for(Some(&d.ip), Some(sg.id))) }})
                     })
                     .collect()
@@ -167,7 +177,7 @@ pub async fn get_overview(State(s): State<S>) -> ApiResult {
             let ip = d["ip"].as_str().unwrap_or("").to_string();
             arr(d.get("segments"))
                 .iter()
-                .filter(|sg| sg["light_strip"] != json!(true))
+                .filter(|sg| sg["light_strip"] != json!(true) && sg["shape"] != "matrix")
                 .map(|sg| (ip.clone(), sg["id"].as_i64(), sg["name"].as_str().unwrap_or("").to_string()))
                 .collect::<Vec<_>>()
         })

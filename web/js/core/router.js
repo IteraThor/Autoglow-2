@@ -19,6 +19,8 @@ export const VIEWS = [
       { id: 'flow', label: 'Flow Matrix', pane: 'tab-simulator' }
     ]
   },
+  // What the LED matrices show (web/js/features/matrix.js)
+  { id: 'matrix', label: 'Matrix', path: '/matrix', pane: 'tab-matrix' },
   // One page: setup and the show as a timeline (web/js/features/studio.js); old /studio/<sub> links land here
   { id: 'studio', label: 'Studio', path: '/studio', pane: 'tab-studio' },
   // The Local Tournament TVs: presets, scenes, look (web/js/features/dashboard.js)
@@ -38,7 +40,7 @@ const ALIASES = {
   '/': '/lighting/flow', '/index.html': '/lighting/flow', '/hub': '/lighting/flow', '/home': '/lighting/flow',
   '/devices': '/setup/controllers', '/wled-devices': '/setup/controllers',
   '/autodarts': '/setup/connection', '/autodarts-account': '/setup/connection',
-  '/matrix': '/lighting/flow', '/event-matrix': '/lighting/flow', '/lighting/matrix': '/lighting/flow',
+  '/event-matrix': '/lighting/flow', '/lighting/matrix': '/lighting/flow',
   '/studio/players': '/players',
   '/simulator': '/lighting/flow', '/led-simulator': '/lighting/flow',
   '/power': '/settings', '/power-timers': '/settings', '/idle': '/settings', '/idle-mode': '/settings',

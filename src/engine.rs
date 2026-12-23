@@ -63,18 +63,22 @@ pub struct Engine {
     drivers: Mutex<BTreeMap<String, Arc<WledDriver>>>,
     pub autodarts: Option<Arc<AutodartsBridge>>,
     pub flows: GameFlowStorage,
+    pub matrix: crate::matrix::runtime::MatrixRuntime,
     runtime: OnceLock<Arc<FlowRuntime>>,
     pub st: Mutex<EngState>,
     telemetry: broadcast::Sender<String>,
     preview: Mutex<Option<(JoinHandle<()>, Arc<FlowRuntime>)>>,
+    matrix_task: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Engine {
     pub fn new(cfg: AppConfig, config_path: PathBuf, autodarts: Option<Arc<AutodartsBridge>>) -> Arc<Engine> {
         let ill = cfg.primary_device().map_or(200, |d| d.default_pwm_brightness);
         let (tx, _) = broadcast::channel(512);
+        let shows = crate::matrix::show::ShowStorage::new(crate::storage::project_root().join("matrix_shows.json"));
         let eng = Arc::new(Engine {
             cfg: Mutex::new(cfg),
+            matrix: crate::matrix::runtime::MatrixRuntime::new(shows),
             config_path,
             drivers: Mutex::new(BTreeMap::new()),
             autodarts,
@@ -95,6 +99,7 @@ impl Engine {
             }),
             telemetry: tx,
             preview: Mutex::new(None),
+            matrix_task: Mutex::new(None),
         });
         let out: Arc<dyn FlowOutput> = Arc::new(EngineFlowOutput { engine: Arc::downgrade(&eng), preview: None });
         let _ = eng.runtime.set(FlowRuntime::new(out));
@@ -170,7 +175,8 @@ impl Engine {
     }
 
     pub fn protocol_mode(&self) -> ProtocolMode {
-        self.driver().map_or(ProtocolMode::IdleHttp, |d| d.protocol_mode())
+        // Idle pages on a matrix are not a game
+        self.driver().filter(|d| !d.matrix_idle()).map_or(ProtocolMode::IdleHttp, |d| d.protocol_mode())
     }
 
     fn any_not_streaming(&self) -> bool {
@@ -178,7 +184,7 @@ impl Engine {
     }
 
     pub fn any_streaming(&self) -> bool {
-        self.drivers().iter().any(|d| d.protocol_mode() == ProtocolMode::ActiveUdp)
+        self.drivers().iter().any(|d| d.protocol_mode() == ProtocolMode::ActiveUdp && !d.matrix_idle())
     }
 
     /// Enabled devices with an IP
@@ -194,7 +200,7 @@ impl Engine {
 
     /// Whether a segment goes all the way around the board (only then can it show the hit locator)
     pub fn segment_locator(&self, ip: &str, seg_id: Option<i64>) -> bool {
-        self.segment_flag(ip, seg_id, |s| s.locator && !s.line)
+        self.segment_flag(ip, seg_id, |s| s.locator && !s.line && s.matrix.is_none())
     }
 
     pub fn segment_clockwise(&self, ip: &str, seg_id: Option<i64>) -> bool {
@@ -250,6 +256,7 @@ impl Engine {
         self.state().current_illumination = ill;
         let me = Arc::clone(self);
         self.state().idle_task = Some(tokio::spawn(async move { me.idle_monitor_loop().await }));
+        *self.matrix_task.lock().unwrap() = Some(tokio::spawn(crate::matrix::runtime::MatrixRuntime::run(Arc::clone(self))));
         info!("AutoGlow Engine is running and ready for game events.");
     }
 
@@ -259,6 +266,7 @@ impl Engine {
             s.running = false;
             abort(&mut s.idle_task);
         }
+        abort(&mut self.matrix_task.lock().unwrap());
         self.runtime().reset(false).await;
         if let Some((h, _)) = self.preview.lock().unwrap().take() {
             h.abort();
@@ -280,6 +288,9 @@ impl Engine {
             self.broadcast(json!({"type": "protocol_state", "mode": "udp"})).await;
         } else {
             for drv in self.drivers() {
+                if drv.protocol_mode() == ProtocolMode::ActiveUdp && self.matrix.holds(self, &drv.config()) {
+                    continue; // its matrices go on
+                }
                 all &= drv.transition_to_http_mode(1).await;
             }
             self.broadcast(json!({"type": "protocol_state", "mode": "http"})).await;
@@ -437,6 +448,7 @@ impl Engine {
             }
         }
         self.runtime().handle(event).await;
+        self.matrix.handle(self, event).await;
         self.record_event_name(event);
         let t = self.game_event_telemetry(event);
         self.broadcast(t).await;
@@ -524,8 +536,9 @@ impl Engine {
         for seg in &segs {
             let mut e = by_id.get(&seg.id).cloned().unwrap_or_else(|| crate::obj! {"of" => seg.offset});
             e.insert("id".into(), json!(seg.id));
-            e.insert("start".into(), json!(seg.start));
-            e.insert("stop".into(), json!(seg.start + seg.length.max(1)));
+            for (k, v) in crate::wled_layout::wled_bounds(seg) {
+                e.insert(k.into(), json!(v));
+            }
             e.insert("n".into(), json!(wled::sanitize_wled_name(if seg.name.is_empty() { "" } else { &seg.name })).clone());
             if e["n"].as_str().map_or(true, str::is_empty) {
                 e.insert("n".into(), json!(wled::sanitize_wled_name(&format!("Segment {}", seg.id))));
@@ -668,7 +681,7 @@ impl FlowOutput for EngineFlowOutput {
             if d.segments.is_empty() {
                 out.push((d.ip.clone(), None, "dartboard_ring".to_string()));
             } else {
-                for s in d.segments.iter().filter(|s| !is_pwm_segment(s)) {
+                for s in d.segments.iter().filter(|s| !is_pwm_segment(s) && s.matrix.is_none()) {
                     out.push((d.ip.clone(), Some(s.id), s.role.clone()));
                 }
             }

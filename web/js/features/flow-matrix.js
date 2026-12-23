@@ -112,7 +112,7 @@ function directionLabels(twoSided) {
 }
 
 function allSegments() {
-  return page.overview.lights.flatMap(dev => dev.segments.filter(s => !s.light_strip).map(s => ({ ...s, ip: dev.ip, controller: dev.name })));
+  return page.overview.lights.flatMap(dev => dev.segments.filter(s => !s.light_strip && s.shape !== 'matrix').map(s => ({ ...s, ip: dev.ip, controller: dev.name })));
 }
 
 // --- the selected segment ----------------------------------------------------
@@ -1583,7 +1583,7 @@ function inspector() {
 // names on the buttons.
 function outputs(dev) {
   const byPin = new Map();
-  for (const seg of dev.segments.filter(sg => !sg.light_strip)) {
+  for (const seg of dev.segments.filter(sg => !sg.light_strip && sg.shape !== 'matrix')) {
     const key = seg.gpio || `seg-${seg.id}`;
     if (!byPin.has(key)) byPin.set(key, { gpio: seg.gpio, segs: [] });
     byPin.get(key).segs.push(seg);

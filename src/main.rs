@@ -27,6 +27,7 @@ mod lobby;
 mod look;
 mod legacy_cleanup;
 mod models;
+mod matrix;
 mod overlay;
 mod player_camera;
 mod py;

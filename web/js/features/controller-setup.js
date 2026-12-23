@@ -8,6 +8,7 @@ import { clearFieldError, h, showFieldError } from '../core/dom.js';
 import { appStore } from '../core/store.js';
 import { toast } from '../core/toast.js';
 import { isPwmOutput as isPwmBus, nameKey } from './led-layout.js';
+import { matrixCount, matrixSize, matrixSizeView, matrixWiringView, newMatrix, plan as matrixPlan } from './matrix-setup.js';
 
 const PWM_WHITE = 41;
 const WS281X = 22;
@@ -29,7 +30,7 @@ const PINS_BY_ARCH = {
   'esp32-s3': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 47, 48],
   'esp32-c3': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 21]
 };
-const NAME_IDEAS = { rgb: ['Left side', 'Right side', 'Top', 'Bottom'], light: ['Back light', 'Ceiling', 'Shelf'] };
+const NAME_IDEAS = { rgb: ['Left side', 'Right side', 'Top', 'Bottom'], light: ['Back light', 'Ceiling', 'Shelf'], matrix: ['Matrix', 'Scoreboard'] };
 // "What colour is your strip?": the whole strip shows one colour, so it works whichever way the strip is mounted.
 // Red first, then green; blue follows from the two answers.
 const COLOR_CHOICES = ['R', 'G', 'B'];
@@ -91,16 +92,19 @@ const lightOutputs = plan => plan.outputs.filter(o => o.kind === 'light' && vali
 // The order the steps and the board show: by pin
 const sortedOutputs = plan => plan.outputs.slice().sort(byPin);
 
+// A matrix is an RGB output whose LEDs form a picture (o.matrix: its size and wiring)
+const kindOf = o => (o.matrix ? 'matrix' : o.kind);
+
 // "RGB strip 2" / "Light strip": the plain label of an output until it is named
 export function plainLabel(plan, o) {
-  const same = sortedOutputs(plan).filter(x => x.kind === o.kind);
-  const base = o.kind === 'rgb' ? 'RGB strip' : 'Light strip';
+  const same = sortedOutputs(plan).filter(x => kindOf(x) === kindOf(o));
+  const base = { rgb: 'RGB strip', light: 'Light strip', matrix: 'Matrix' }[kindOf(o)];
   return same.length === 1 ? base : `${base} ${same.indexOf(o) + 1}`;
 }
 export const outputLabel = (plan, o) => (o.name || '').trim() || plainLabel(plan, o);
 
 // Segment names AutoGlow or WLED gave without asking the user; they don't count as a strip name
-const DEFAULT_NAME = /^(rgb( \d+)?( strips?)?|rgb strip( \d+)?|light strips?( \d+)?|segment( \d+)?|(rgb|light) strip \(gpio \d+\))$/i;
+const DEFAULT_NAME = /^(rgb( \d+)?( strips?)?|rgb strip( \d+)?|light strips?( \d+)?|segment( \d+)?|matrix( \d+)?|(rgb|light) strip \(gpio \d+\))$/i;
 export function customName(segName) {
   const base = String(segName || '').replace(/( [·-] \d+| zone \d+)$/i, '').trim();
   return DEFAULT_NAME.test(base) ? '' : base.slice(0, NAME_MAX);
@@ -129,7 +133,7 @@ export function buildOutputs(plan) {
 const originalZone = (o, r) => o.orig.find(z => z.start === r.start && z.stop === r.stop) || null;
 
 // The start-position screen is for a loop that is one zone: a rotation of the whole strip would cut zones apart
-export const startApplies = o => o.kind === 'rgb' && o.shape !== 'line' && o.cuts.length === 0 && o.count > 1;
+export const startApplies = o => o.kind === 'rgb' && !o.matrix && o.shape !== 'line' && o.cuts.length === 0 && o.count > 1;
 
 // WLED segments with what each belongs to: { o, zone, range, seg } per RGB strip zone, then { o, light: true, seg } per
 // light strip. whole: one segment per RGB strip, as the light tests use. offsets: keep the effect start ("of") of
@@ -138,6 +142,11 @@ export function layout(plan, { whole = false, offsets = false } = {}) {
   const entries = [];
   let base = 0;
   rgbOutputs(plan).forEach(o => {
+    // The rest of a matrix WLED knows as 2D, on a further pin: part of the first one's segment
+    if (o.partOf2d) {
+      base += o.count;
+      return;
+    }
     const ranges = whole ? [{ start: 0, stop: o.count }] : rangesFromCuts(o.count, o.cuts);
     const label = outputLabel(plan, o);
     ranges.forEach((r, zone) => {
@@ -146,7 +155,9 @@ export function layout(plan, { whole = false, offsets = false } = {}) {
       const of = !offsets ? 0 : startApplies(o) ? ((o.offset || 0) % len + len) % len : (originalZone(o, r)?.of || 0) % len;
       entries.push({ o, zone, range: r, seg: {
         n: ranges.length === 1 ? label : `${label} - ${zone + 1}`,
-        start: base + r.start, stop: base + r.stop, of, on: true, frz: false
+        // WLED counts a matrix it knows as 2D in columns and rows
+        ...(o.matrix?.wled2d ? { start: 0, stop: o.matrix.w, startY: 0, stopY: o.matrix.h } : { start: base + r.start, stop: base + r.stop }),
+        of, on: true, frz: false
       } });
     });
     base += o.count;
@@ -223,7 +234,7 @@ function newOutput(kind, pin, bus = null) {
     type: kind === 'rgb' ? (bus && !isPwmBus(bus) ? Number(bus.type) || WS281X : WS281X) : PWM_WHITE,
     // A new strip starts as GRB, the order most WS281x strips use
     order: bus && !isPwmBus(bus) ? Number(bus.order) || 0 : 0,
-    bus, name: '', cuts: [], orig: [], profiles: {}, colors: 'ask', colorStep: 'R', track: 0, shape: 'loop', offset: 0
+    bus, name: '', cuts: [], orig: [], profiles: {}, colors: 'ask', colorStep: 'R', track: 0, shape: 'loop', offset: 0, matrix: null
   };
 }
 
@@ -245,6 +256,16 @@ function planFromLive(ip, live, preset) {
     o.offset = o.orig.length === 1 ? o.orig[0].of : 0;
     return o;
   });
+  const wled2d = live?.info?.leds?.matrix;
+  if (Number(wled2d?.w) > 0 && Number(wled2d?.h) > 1) {
+    const size = wled2d.w * wled2d.h;
+    outputs.filter(o => o.kind === 'rgb' && Number(o.bus.start) < size).forEach((o, i) => {
+      o.cuts = [];
+      o.offset = 0;
+      if (i === 0) o.matrix = { ...newMatrix(wled2d.w, wled2d.h), zigzag: false, wled2d: true };
+      else o.partOf2d = true;
+    });
+  }
   const arch = String(live?.info?.arch || 'esp32').toLowerCase();
   const pins = [...new Set([...(PINS_BY_ARCH[arch] || PINS_BY_ARCH.esp32), ...outputs.map(o => o.pin)])].sort((a, b) => a - b);
   return {
@@ -302,6 +323,11 @@ export async function runControllerSetup(ip, live) {
   // Loop or line as saved: a strip is a line when its first zone was
   const savedShapes = Object.fromEntries(((overview?.lights || []).find(d => d.ip === ip)?.segments || []).map(s => [String(s.id ?? 0), s.shape]));
   plan.outputs.forEach(o => { o.shape = o.kind === 'rgb' && savedShapes[String(o.orig[0]?.id)] === 'line' ? 'line' : 'loop'; });
+  const savedMatrix = Object.fromEntries(((overview?.lights || []).find(d => d.ip === ip)?.segments || []).map(s => [String(s.id ?? 0), s.matrix]));
+  plan.outputs.filter(o => o.kind === 'rgb' && !o.matrix && !o.partOf2d).forEach(o => {
+    const m = savedMatrix[String(o.orig[0]?.id)];
+    if (m && !m.wled2d && o.orig.length === 1 && matrixCount(m) === o.count) o.matrix = { ...m };
+  });
 
   let stepIndex = 0;
   let touched = false;      // a light test changed the controller's layout
@@ -336,7 +362,9 @@ export async function runControllerSetup(ip, live) {
     // A light strip has one. The step bar shows one segment per strip (its group).
     const steps = () => [
       { kind: 'plug', group: 'plug', title: 'Plug in' },
-      ...sortedOutputs(plan).flatMap(o => (o.kind === 'rgb'
+      ...sortedOutputs(plan).filter(o => !o.partOf2d).flatMap(o => (o.matrix
+        ? [{ kind: 'msize', o, group: o.id, title: outputLabel(plan, o) }, { kind: 'mwire', o, group: o.id, title: outputLabel(plan, o) }]
+        : o.kind === 'rgb'
         ? [{ kind: 'rgb', o, group: o.id, title: outputLabel(plan, o) }, { kind: 'zones', o, group: o.id, title: outputLabel(plan, o) },
           ...(startApplies(o) ? [{ kind: 'start', o, group: o.id, title: outputLabel(plan, o) }] : [])]
         : [{ kind: 'light', o, group: o.id, title: outputLabel(plan, o) }])),
@@ -402,6 +430,17 @@ export async function runControllerSetup(ip, live) {
       return preview(allOff(e => e.o === o, e => ({ ...e.seg, fx: 0, col: [[0, 0, 0], [0, 0, 0]], i })));
     }
 
+    // The wiring test goes straight to the LEDs, over a layout with the matrix' length; the next light test ends it
+    function showWiring(o, kind = 'picture') {
+      const start = buildOutputs(plan).find(b => b.pin[0] === o.pin)?.start || 0;
+      const ready = layoutKey(buildOutputs(plan)) === sentOutputs && touched ? queue : preview(allOff(e => e.o === o, e => ({ ...e.seg, fx: 0, col: [[0, 0, 0], [0, 0, 0]] })));
+      queue = ready.then(() => api.post('/api/matrix/wiring', { ip, start, layout: o.matrix, kind }, { timeout: 8000 })).catch(err => {
+        status.textContent = err?.message || 'The light test failed.';
+        status.hidden = false;
+      });
+      return queue;
+    }
+
     const showIdle = () => preview({ on: true, bri: 255, transition: 0, seg: idleSegments(plan) });
 
     function enter(step) {
@@ -410,6 +449,8 @@ export async function runControllerSetup(ip, live) {
       else if (step.kind === 'light') blink(step.o);
       else if (step.kind === 'zones') showZones(step.o);
       else if (step.kind === 'start') showStart(step.o);
+      else if (step.kind === 'msize') showPattern(step.o);
+      else if (step.kind === 'mwire') showWiring(step.o);
       else if (step.kind === 'done') showIdle();
     }
 
@@ -474,11 +515,11 @@ export async function runControllerSetup(ip, live) {
           return;
         }
         go(stepIndex + 1);
-      } else if (step.kind === 'rgb') {
+      } else if (step.kind === 'rgb' || step.kind === 'msize') {
         go(stepIndex + 1);
       } else if (step.kind === 'zones' && startApplies(step.o)) {
         go(stepIndex + 1);
-      } else if (step.kind === 'zones' || step.kind === 'start' || step.kind === 'light') {
+      } else if (step.kind === 'zones' || step.kind === 'start' || step.kind === 'mwire' || step.kind === 'light') {
         // The strip is done: name it, then on to the next one
         if (await askName(step.o)) go(stepIndex + 1);
       } else {
@@ -516,7 +557,7 @@ export async function runControllerSetup(ip, live) {
       backBtn.title = stepIndex === 0 ? 'Close the guide and leave the controller as it is' : '';
       nextLabel.textContent = step.kind === 'done' ? `Apply to ${plan.name}` : 'Next';
       status.hidden = true;
-      const views = { plug: plugView, rgb: stripView, light: lightView, zones: zonesView, start: startView, done: doneView };
+      const views = { plug: plugView, rgb: stripView, light: lightView, zones: zonesView, start: startView, msize: matrixView, mwire: wiringView, done: doneView };
       body.replaceChildren(...views[step.kind](step.o).filter(Boolean));
       body.scrollTop = 0;
     }
@@ -580,13 +621,19 @@ export async function runControllerSetup(ip, live) {
 
     function plugCard(o, j, used) {
       const kindBtn = (kind, label, title) => h('button', {
-        class: 'sf-kind', type: 'button', 'aria-pressed': String(o.kind === kind), title, dataset: { kind },
+        class: 'sf-kind', type: 'button', 'aria-pressed': String(kindOf(o) === kind), title, dataset: { kind }, disabled: Boolean(o.partOf2d),
         onclick: () => {
-          if (o.kind === kind) return;
+          if (kindOf(o) === kind) return;
+          const matrix = kind === 'matrix';
+          if (matrix) kind = 'rgb';
           o.kind = kind;
+          o.colorStep = 'R';
           o.type = kind === 'rgb' ? (o.bus && !isPwmBus(o.bus) ? Number(o.bus.type) || WS281X : WS281X) : PWM_WHITE;
           o.count = kind === 'rgb' ? (o.bus && !isPwmBus(o.bus) ? Number(o.bus.len) || 30 : 30) : 1;
           o.cuts = [];
+          o.track = 0;
+          o.matrix = matrix ? newMatrix() : null;
+          if (matrix) o.count = matrixCount(o.matrix);
           render();
         }
       }, h('span', { class: 'sf-kind-glyph', 'aria-hidden': 'true' }), label);
@@ -598,10 +645,11 @@ export async function runControllerSetup(ip, live) {
         }
       }, ...plan.pins.filter(p => p === o.pin || !used.has(p)).map(p => h('option', { value: p, selected: p === o.pin }, `GPIO ${p}`)));
       const card = h('div', { class: 'sf-card' },
-        h('span', { class: 'sf-glyph', dataset: { kind: o.kind }, 'aria-hidden': 'true' }),
+        h('span', { class: 'sf-glyph', dataset: { kind: o.kind, shape: o.matrix ? 'matrix' : '' }, 'aria-hidden': 'true' }),
         h('span', { class: 'sf-card-text' }, h('span', { class: 'sf-card-name' }, outputLabel(plan, o)), pinSelect),
         h('span', { class: 'sf-kinds', role: 'group', 'aria-label': 'Strip type' },
           kindBtn('rgb', 'RGB', 'RGB strip (WS281x): every LED its own color'),
+          kindBtn('matrix', 'Matrix', 'LED matrix (WS281x): a panel that shows scores, names and pictures'),
           kindBtn('light', 'White', 'Light strip: one color, dimming only')),
         h('button', {
           class: 'ui-btn ui-btn-quiet sf-icon-btn', type: 'button', 'aria-label': `Remove ${outputLabel(plan, o)}`, title: 'Remove',
@@ -711,6 +759,32 @@ export async function runControllerSetup(ip, live) {
       ];
     }
 
+    // --- 2 · A matrix: its size and colors, then the wiring -----------------------------------------
+
+    function matrixView(o) {
+      const size = matrixSizeView(o.matrix, () => {
+        o.count = matrixCount(o.matrix);
+        later(() => showPattern(o), 350);
+      });
+      return [
+        h('div', { class: 'sf-head' },
+          h('h2', { class: 'sf-title' }, 'How big is your matrix?'),
+          h('span', { class: 'sf-tag' }, `GPIO ${o.pin}`)),
+        h('section', { class: 'sf-stage', 'aria-label': 'Size' }, size),
+        colorsView(o, () => {})
+      ];
+    }
+
+    function wiringView(o) {
+      return [
+        h('div', { class: 'sf-head' },
+          h('h2', { class: 'sf-title' }, 'Does your matrix show this picture?'),
+          h('span', { class: 'sf-tag' }, `${outputLabel(plan, o)} · ${matrixSize(o.matrix)}`)),
+        h('span', { class: 'sf-hint sf-hint-row' }, 'The red arrow points up, the green R is on the right. If not, change the wiring until it does.'),
+        h('section', { class: 'sf-stage', 'aria-label': 'Wiring' }, matrixWiringView(o.matrix, kind => later(() => showWiring(o, kind), 150)))
+      ];
+    }
+
     // Two questions while the whole strip is red, then green. Position never matters, so a strip mounted
     // the other way round (counterclockwise) cannot swap red and blue.
     function colorsView(o, redraw) {
@@ -746,7 +820,7 @@ export async function runControllerSetup(ip, live) {
         box.dataset.state = done ? 'ok' : note ? 'fixed' : 'ask';
         box.replaceChildren(
           h('div', { class: 'sf-colors-text' },
-            h('h3', {}, done ? 'Colors set' : 'What colour is your strip?'),
+            h('h3', {}, done ? 'Colors set' : o.matrix ? 'What colour is your matrix?' : 'What colour is your strip?'),
             h('span', { class: 'sf-colors-sub' }, done
               ? `${note ? `${note} ` : ''}It should be red now.`
               : note || (o.colorStep === 'R' ? '1 of 2 · any LED except the white one' : '2 of 2 · it changed colour'))),
@@ -834,7 +908,7 @@ export async function runControllerSetup(ip, live) {
           h('div', { class: 'sf-name-body' },
             h('h2', { class: 'sf-name-title', id: 'sfNameTitle' }, 'Name it'),
             input,
-            h('div', { class: 'sf-ideas' }, ...NAME_IDEAS[o.kind].map(idea => h('button', {
+            h('div', { class: 'sf-ideas' }, ...NAME_IDEAS[kindOf(o)].map(idea => h('button', {
               class: 'sf-idea', type: 'button',
               onclick: () => {
                 input.value = idea;
@@ -867,12 +941,12 @@ export async function runControllerSetup(ip, live) {
     // The profile per new segment (the one it played before), for the caller to assign once the layout is on the controller
     function profileChoices() {
       if (!profileNames.length) return [];
-      return layout(plan).filter(e => !e.light).map(e => ({ segment_id: e.seg.id, name: zoneProfile(e.o, e.range) }));
+      return layout(plan).filter(e => !e.light && !e.o.matrix).map(e => ({ segment_id: e.seg.id, name: zoneProfile(e.o, e.range) }));
     }
 
     // Loop or line per new segment, for the caller to save once the layout is on the controller
     function shapeChoices() {
-      return layout(plan).filter(e => !e.light).map(e => ({ segment_id: e.seg.id, shape: e.o.shape === 'line' ? 'line' : 'loop' }));
+      return layout(plan).filter(e => !e.light).map(e => ({ segment_id: e.seg.id, ...(e.o.matrix ? { shape: 'matrix', matrix: e.o.matrix } : { shape: e.o.shape === 'line' ? 'line' : 'loop' }) }));
     }
 
     // How the strip is mounted: its ends meet (a circle) or it is a straight line with two ends
@@ -1112,11 +1186,13 @@ export async function runControllerSetup(ip, live) {
     // --- Done: everything as it will be ------------------------------------------------
 
     function doneView() {
-      const rows = sortedOutputs(plan).filter(o => validPin(o.pin)).map(o => {
-        const chips = [`GPIO ${o.pin}`, ...(o.kind === 'rgb' ? [`${o.count} LEDs`, COLOR_ORDERS[o.order & 0x0f]] : ['white'])];
+      const rows = sortedOutputs(plan).filter(o => validPin(o.pin) && !o.partOf2d).map(o => {
+        const chips = [`GPIO ${o.pin}`, ...(o.kind === 'rgb' ? [o.matrix ? matrixSize(o.matrix) : `${o.count} LEDs`, COLOR_ORDERS[o.order & 0x0f]] : ['white'])];
         let picture;
         if (o.kind === 'light') {
           picture = h('span', { class: 'sf-done-light', 'aria-hidden': 'true' });
+        } else if (o.matrix) {
+          picture = h('span', { class: 'mxs-done' }, matrixPlan(o.matrix, false));
         } else {
           const ranges = rangesFromCuts(o.count, o.cuts);
           const whole = ranges.length === 1;
@@ -1133,7 +1209,7 @@ export async function runControllerSetup(ip, live) {
           h('span', { class: 'sf-done-name' },
             h('span', { class: 'sf-done-title' },
               h('span', {}, outputLabel(plan, o)),
-              o.kind === 'rgb' && h('span', { class: 'wz-shape', dataset: { shape: o.shape === 'line' ? 'line' : 'loop' } }, o.shape === 'line' ? 'Line' : 'Loop')),
+              o.kind === 'rgb' && h('span', { class: 'wz-shape', dataset: { shape: o.matrix ? 'matrix' : o.shape === 'line' ? 'line' : 'loop' } }, o.matrix ? 'Matrix' : o.shape === 'line' ? 'Line' : 'Loop')),
             h('span', { class: 'sf-done-chips' }, ...chips.map(c => h('span', { class: 'sf-chipline' }, c)))),
           picture);
       });

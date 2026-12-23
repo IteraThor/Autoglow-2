@@ -291,7 +291,7 @@ fn new_looks_and_transitions_know_the_shape_and_the_hit() {
 #[test]
 fn wled_layout_import_keeps_autoglow_settings() {
     let fx = fixture("btf_wled_layout_2026-11-02.json");
-    let segs = crate::wled_layout::segments_from_wled(fx["seg"].as_array().unwrap(), fx["hw_ins"].as_array().unwrap(), &[]);
+    let segs = crate::wled_layout::segments_from_wled(fx["seg"].as_array().unwrap(), fx["hw_ins"].as_array().unwrap(), &[], None);
     assert!(!segs.is_empty());
     // A light strip output becomes white illumination; no two segments cover the same LEDs
     let spans: std::collections::HashSet<(i64, i64)> = segs.iter().map(|s| (s.start, s.length)).collect();
@@ -303,7 +303,7 @@ fn wled_layout_import_keeps_autoglow_settings() {
     prev[0].clockwise = false;
     prev[0].line = true;
     prev[0].role = "ambient".into();
-    let again = crate::wled_layout::segments_from_wled(fx["seg"].as_array().unwrap(), fx["hw_ins"].as_array().unwrap(), &prev);
+    let again = crate::wled_layout::segments_from_wled(fx["seg"].as_array().unwrap(), fx["hw_ins"].as_array().unwrap(), &prev, None);
     assert!(!again[0].clockwise);
     assert!(again[0].line);
     // The shape is saved as "shape": "line"; a loop (the default) adds nothing to the config

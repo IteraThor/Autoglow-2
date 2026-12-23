@@ -3,6 +3,7 @@
 // Then the wiring, and the light strips' idle brightness. What each RGB strip plays is chosen on the Lighting page.
 // Everything is a draft until the save bar's Save; leaving with unsaved changes asks first.
 
+import { plan as matrixPlan } from './matrix-setup.js';
 import { api } from '../core/api.js';
 import { confirmDialog } from '../core/dialog.js';
 import { h } from '../core/dom.js';
@@ -139,6 +140,10 @@ async function renameSegment(seg, input) {
 function shapeLabel(seg) {
   const saved = (page.dev.segments || []).find(s => s.id === seg.id);
   if (!saved) return null;
+  if (saved.matrix) {
+    const m = saved.matrix;
+    return h('a', { class: 'wz-shape', dataset: { shape: 'matrix' }, 'data-link': '', href: '/matrix', title: 'Choose what this matrix shows' }, `Matrix ${m.w * m.px} × ${m.h * m.py}`);
+  }
   const line = saved.shape === 'line';
   return h('span', {
     class: 'wz-shape', dataset: { shape: line ? 'line' : 'loop' },
@@ -212,8 +217,11 @@ function stripCard(hw, busIdx, segs, firstTone) {
           seg && h('span', { class: 'wz-idle-switch', dataset: { seg: String(seg.id) } }))));
   }
   const whole = segs.length <= 1;
+  const matrix = whole && (page.dev.segments || []).find(s => s.id === segs[0]?.id)?.matrix;
   const scale = Math.min(1, LED_CELLS_MAX / Math.max(1, hw.len));
-  const zones = segs.length
+  const zones = matrix
+    ? h('a', { class: 'mxs-done', 'data-link': '', href: '/matrix', title: 'Choose what this matrix shows' }, matrixPlan(matrix, false))
+    : segs.length
     ? h('div', { class: 'wz-zones' }, segs.map((seg, i) => zoneBlock(seg, i, whole, scale, firstTone + i)))
     : h('p', { class: 'wz-none' }, 'No segment');
   // A whole strip is one line: name, LEDs, flow. Zones need the room, so they go under the header.

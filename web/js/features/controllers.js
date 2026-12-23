@@ -99,9 +99,15 @@ export async function applySetup(ip, setup, successMessage) {
     for (const choice of setup.profiles || []) {
       await api.post('/api/flow/assign', { ip, segment_id: choice.segment_id, name: choice.name }).catch(() => {});
     }
-    // Loop or line per zone, as answered in the guide
+    // Loop, line or matrix per zone, as answered in the guide
     for (const choice of setup.shapes || []) {
-      await api.post('/api/wled/segment-shape', { ip, segment_id: choice.segment_id, shape: choice.shape }).catch(() => {});
+      await api.post('/api/wled/segment-shape', { ip, segment_id: choice.segment_id, shape: choice.shape, matrix: choice.matrix })
+        .catch(err => { if (choice.matrix) toast.error(err); });
+    }
+    if (setup.shapes?.length) {
+      // The page keeps the shapes too: it sends its devices back when something is saved
+      await window.loadConfig();
+      if (devices().find(d => d.ip === ip)?.segments?.some(s => s.matrix)) toast.info('Choose what it shows on the Matrix page.');
     }
     // The setup saved a default idle look; the RGB strips wait with their profile's effect instead
     await api.post('/api/flow/idle/apply', { ip }).catch(() => {});

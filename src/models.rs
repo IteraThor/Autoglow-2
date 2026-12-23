@@ -402,6 +402,8 @@ pub struct SegmentConfig {
     pub locator: bool,
     /// a straight strip with two ends ("shape": "line"); otherwise a loop whose ends meet
     pub line: bool,
+    /// a panel of LEDs ("shape": "matrix"), wired like this
+    pub matrix: Option<crate::matrix::layout::MatrixLayout>,
 }
 
 impl SegmentConfig {
@@ -419,6 +421,7 @@ impl SegmentConfig {
             clockwise: true,
             locator: true,
             line: false,
+            matrix: None,
         }
     }
 
@@ -437,7 +440,10 @@ impl SegmentConfig {
         if !self.locator {
             o.insert("locator".into(), json!(false));
         }
-        if self.line {
+        if let Some(m) = &self.matrix {
+            o.insert("shape".into(), json!("matrix"));
+            o.insert("matrix".into(), m.to_value());
+        } else if self.line {
             o.insert("shape".into(), json!("line"));
         }
         if let Some(k) = &self.hw_key {
@@ -477,6 +483,7 @@ impl SegmentConfig {
             clockwise: d.get("clockwise") != Some(&Value::Bool(false)),
             locator: d.get("locator") != Some(&Value::Bool(false)),
             line: d.get("shape").and_then(Value::as_str) == Some("line"),
+            matrix: crate::matrix::layout::MatrixLayout::from_value(d.get("matrix")).filter(|m| m.count() == length),
         }
     }
 }
