@@ -48,6 +48,7 @@ async function small(file){
     return await new Promise(r=>c.toBlob(r,'image/jpeg',.85))||file}catch{return file}}
 const pic=src=>$('prev').replaceChildren(Object.assign(new Image(),{src}));
 (async()=>{
+  if(!id)return location.replace('/J');
   try{const r=await fetch('/api/me?id='+encodeURIComponent(id)),j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.error?.message||j.message||'Player not found');
     const p=j.player;$('name').textContent=p.name;document.title=p.name;

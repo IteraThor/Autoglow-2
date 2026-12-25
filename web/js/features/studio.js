@@ -1,8 +1,8 @@
-// AutoGlow 2 - Studio page: the broadcast as a timeline. Setup (look, cameras) comes first, then
-// the match in the order it plays on the TV. Picking a step plays it in the preview and shows only what
-// that step has: its parts as picture tiles (hover outlines one in the preview), and its texts, changed
-// by clicking them in the preview. Changes save by themselves; "Show on TVs" plays the step on every
-// screen. The event preset at the top keeps the look and texts with the Dashboard's, per event.
+// AutoGlow 2 - Studio page: the broadcast as a timeline. Over the preview the match in the order it plays
+// on the TV; picking a step plays it in the preview. Next to it one list (studio-parts.js, "Settings as a
+// list"): what that step has, the look, and the way to the cameras and screens, which take the whole page.
+// Texts are changed by clicking them in the preview. Changes save by themselves; "Show on TVs" plays the
+// step on every screen. The event preset at the top keeps the look and texts with the Dashboard's, per event.
 // The broadcast itself is web/studio/live.html; it reads the same settings from /api/studio. TVs open /tv
 // (web/studio/start.html); Studio › Screens (studio-screens.js) shows them all.
 
@@ -10,11 +10,11 @@ import { h } from '../core/dom.js';
 import { toast } from '../core/toast.js';
 import * as core from './studio-core.js';
 import { cue, editToken, endDraft, flush, focusText, icon, loadSettings, onPickText, play, saveMark } from './studio-core.js';
-import { layoutPicker, lookPicker, partTiles, popover, section, statusDots, textCount, textItems, textRow, textsEditor } from './studio-parts.js';
+import { cfgGroup, cfgLine, cfgRow, layoutRow, linkRow, lookPicker, partSwitches, popover, statusDots, textCount, textItems, textRow, textsEditor, tvTop } from './studio-parts.js';
 import { presetBar } from './event-presets.js';
 import { camerasPanel, stopCameras } from './studio-cameras.js';
 import { matchPanel } from './studio-match.js';
-import { screensPanel, stopScreens } from './studio-screens.js';
+import { outputsNow, screensPanel, stopScreens } from './studio-screens.js';
 
 const $ = id => document.getElementById(id);
 
@@ -28,21 +28,22 @@ const STAGES = [
   { id: 'leg', label: 'Leg', icon: 'flag', note: 'After each leg', play: 'leg', groups: ['Cards'] },
   { id: 'match', label: 'Match end', icon: 'trophy', note: 'The winner', play: 'match', groups: ['Statistics'] }
 ];
+// These take the whole page
 const SETUP = [
-  { id: 'look', label: 'Look', icon: 'palette', note: 'Colours of every screen' },
-  { id: 'cameras', label: 'Cameras', icon: 'video', note: 'Board and player, as the screens show them', wide: true },
-  { id: 'screens', label: 'Screens', icon: 'tv', note: 'Where the Studio plays and how well', wide: true }
+  { id: 'cameras', label: 'Cameras', icon: 'video', note: 'Board and player, as the screens show them' },
+  { id: 'screens', label: 'Screens', icon: 'tv', note: 'Where the Studio plays and how well' }
 ];
 // Moments that interrupt the live scoreboard
 const MOMENTS = [{ id: '180', label: '180', icon: 'flame' }, { id: 'bust', label: 'Bust', icon: 'x' }, { id: 'stinger', label: 'Transition', icon: 'shuffle' }];
-// The overlay parts each step shows as tiles (studio-parts.js partTiles)
+// The overlay parts each step has (studio-parts.js PARTS)
 const PARTS_OF = { idle: ['blur'], intro: ['intro'], live: ['overlay', 'player_card', 'visit', 'dartboard'] };
 const DEFAULT_TITLE = 'AutoGlow Darts Studio';
 const PLAY_THROUGH_MS = 4500;
 const STATUS_MS = 2000;
 
 let page = null;            // the built page; built on the first visit
-let currentId = 'idle';     // the step shown, kept between visits
+let currentId = 'idle';     // the step (or cameras, screens) shown, kept between visits
+let stepId = 'idle';        // the step to go back to from there
 let scene = null;           // what "Show on TVs" plays: the step's scene or a moment
 let statusTimer = null;
 let playTimer = null;
@@ -88,7 +89,11 @@ function tvButton() {
 
 // --- The page ------------------------------------------------------------------------------------
 function build(host) {
-  const panel = h('div', { class: 'stu-panel' });
+  // The list: the step's own settings, then what holds for the whole Studio
+  const stepBox = h('div', { class: 'cfg-part' });
+  const places = h('div', { class: 'cfg-part' });
+  const panel = h('div', { class: 'cfg-all' }, stepBox, cfgGroup('Look', lookPicker()), places);
+  const wide = h('div', { class: 'stu-wide' });
   const sendScene = h('span', { class: 'stu-send-scene' });
   const sendBtn = h('button', { type: 'button', class: 'stu-btn stu-send', title: 'Plays on every open output right away, also during a game; the game takes over again after a few seconds' }, icon('tv', 16), 'Show on TVs', sendScene);
   const playBtn = h('button', { type: 'button', class: 'stu-btn stu-play', title: 'Walk through the whole show in the preview' }, icon('play', 16), 'Play through');
@@ -100,34 +105,39 @@ function build(host) {
     suggestName: () => (core.settings.title && core.settings.title !== DEFAULT_TITLE ? core.settings.title : '')
   });
 
-  const groupEl = (items, cls, label) => {
-    const el = h('div', { class: `stu-group ${cls}`, role: 'tablist', 'aria-label': label }, h('span', { class: 'stu-pill' }));
-    if (cls === 'stu-show') el.append(h('span', { class: 'stu-progress' }));
-    el.append(...items.map(it => {
+  const showEl = h('div', { class: 'stu-group stu-show', role: 'tablist', 'aria-label': 'The show' }, h('span', { class: 'stu-pill' }), h('span', { class: 'stu-progress' }),
+    ...STAGES.map(it => {
       const b = h('button', { type: 'button', role: 'tab', class: 'stu-stage', 'data-id': it.id, title: it.note }, icon(it.icon, 22), h('span', {}, it.label));
       b.addEventListener('click', () => { stopPlayThrough(); select(it.id); });
       return b;
     }));
-    return el;
+  const placePill = () => {
+    const btn = showEl.querySelector('.stu-stage.is-on');
+    showEl.classList.toggle('has-pill', !!btn);
+    if (!btn) return;
+    const pill = showEl.querySelector('.stu-pill');
+    pill.style.left = `${btn.offsetLeft}px`;
+    pill.style.width = `${btn.offsetWidth}px`;
+    // On a narrow screen the steps scroll sideways: keep the chosen one in view
+    if (showEl.scrollWidth > showEl.clientWidth) showEl.scrollTo({ left: btn.offsetLeft - showEl.clientWidth / 2 + btn.offsetWidth / 2, behavior: 'smooth' });
   };
-  const setupEl = groupEl(SETUP, 'stu-setup', 'Setup');
-  const showEl = groupEl(STAGES, 'stu-show', 'The show');
+  new ResizeObserver(placePill).observe(showEl);
 
-  const placePills = () => {
-    for (const g of [setupEl, showEl]) {
-      const btn = g.querySelector('.stu-stage.is-on');
-      g.classList.toggle('has-pill', !!btn);
-      if (!btn) continue;
-      const pill = g.querySelector('.stu-pill');
-      pill.style.left = `${btn.offsetLeft}px`;
-      pill.style.width = `${btn.offsetWidth}px`;
-      // On a narrow screen the steps scroll sideways: keep the chosen one in view
-      if (g.scrollWidth > g.clientWidth) g.scrollTo({ left: btn.offsetLeft - g.clientWidth / 2 + btn.offsetWidth / 2, behavior: 'smooth' });
-    }
+  // Cameras and screens: what is set, and the way there
+  const fillPlaces = () => {
+    const cams = core.settings.cameras || {};
+    const now = cam => [!cam || cam.kind === 'none' || (cam.kind === 'url' ? !cam.url : !cam.device_id) ? 'No camera' : cam.kind === 'url' ? cam.url : cam.label || cam.device_id];
+    places.replaceChildren(cfgGroup('Cameras and screens',
+      linkRow('Board camera', 'cam-board', now(cams.board), () => select('cameras')),
+      linkRow('Player camera', 'cam-player', now(cams.player), () => select('cameras')),
+      linkRow('Screens', 'screens', [screensOpen], () => select('screens'))));
   };
-  const resized = new ResizeObserver(placePills);
-  resized.observe(setupEl);
-  resized.observe(showEl);
+  const screensOpen = h('span', {}, '…');
+  const countScreens = async () => {
+    const n = await outputsNow().then(r => r.live, () => null);
+    const text = n == null ? '…' : n ? `${n} open` : 'No screen open';
+    if (screensOpen.textContent !== text && screensOpen.dataset.n !== String(n)) { screensOpen.dataset.n = n; screensOpen.textContent = text; }
+  };
 
   const setScene = (id, label) => {
     scene = id;
@@ -136,7 +146,7 @@ function build(host) {
   };
 
   // Moments under the live step: try one in the preview, then send it with "Show on TVs"
-  const moments = () => h('div', { class: 'stu-row' }, MOMENTS.map(m => {
+  const moments = () => cfgLine('Moments', ...MOMENTS.map(m => {
     const b = h('button', { type: 'button', class: 'stu-btn stu-chip' }, icon(m.icon, 14), m.label);
     b.addEventListener('click', () => {
       play(m.id);
@@ -150,23 +160,20 @@ function build(host) {
     const item = stepOf(id) || STAGES[0];
     const stage = STAGES.includes(item) ? item : null;
     currentId = item.id;
-    for (const g of [setupEl, showEl]) {
-      g.querySelectorAll('.stu-stage').forEach(b => {
-        const on = b.dataset.id === item.id;
-        b.classList.toggle('is-on', on);
-        b.setAttribute('aria-selected', String(on));
-      });
-    }
-    placePills();
-    const idx = STAGES.indexOf(stage);
-    showEl.querySelector('.stu-progress').style.transform = `scaleX(${idx < 0 ? 0 : (idx + 1) / STAGES.length})`;
-    host.classList.toggle('is-wide', !!item.wide);
+    if (stage) stepId = item.id;
+    showEl.querySelectorAll('.stu-stage').forEach(b => {
+      const on = b.dataset.id === item.id;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    placePill();
+    showEl.querySelector('.stu-progress').style.transform = `scaleX(${(STAGES.indexOf(stage) + 1) / STAGES.length})`;
+    host.classList.toggle('is-wide', !stage);
     setScene(stage?.play || null, null);
     stopCameras();
     stopScreens();
     matchView = null;
 
-    const head = h('div', { class: 'stu-title', title: item.note }, icon(item.icon, 24), h('h2', {}, item.label));
     if (stage) {
       showStage(stage);
       if (stage.match) {
@@ -175,19 +182,23 @@ function build(host) {
       }
       const back = () => showStage(stage, true);
       const parts = PARTS_OF[stage.id];
-      // Every text of the step, folded: the preview is where texts are changed
-      const allTexts = h('details', { class: 'stu-fold stu-alltexts' },
-        h('summary', {}, icon('play', 12), 'All texts', h('small', {}, String(textCount(stage.groups)))),
-        h('div', { class: 'stu-fold-body' }, textsEditor(stage.groups, { onLeave: back, toggles: false })));
-      panel.replaceChildren(...[head,
+      const texts = textCount(stage.groups);
+      wide.replaceChildren();
+      fillPlaces();
+      const fk = stepBox.contains(document.activeElement) ? document.activeElement.dataset.fk : null;
+      stepBox.replaceChildren(cfgGroup([stage.label, h('small', {}, stage.note)],
         matchView,
-        parts ? section('On screen', partTiles(parts)) : null,
-        stage.live ? section('Cameras', layoutPicker()) : null,
-        stage.live ? section('Moments', moments()) : null,
-        section('Texts', allTexts)].filter(Boolean));
+        parts ? partSwitches(parts) : null,
+        stage.live ? layoutRow() : null,
+        stage.live ? moments() : null,
+        // Every text of the step: the preview is where texts are changed
+        cfgRow('Texts', 'texts', [texts === 1 ? '1 text' : `${texts} texts`], textsEditor(stage.groups, { onLeave: back, toggles: false }))));
+      if (fk) stepBox.querySelector(`[data-fk="${fk}"]`)?.focus();
     } else {
       play('idle');
-      panel.replaceChildren(head, item.id === 'look' ? lookPicker() : item.id === 'screens' ? screensPanel() : camerasPanel());
+      const backBtn = h('button', { type: 'button', class: 'stu-btn' }, icon('left', 16), 'Back');
+      backBtn.addEventListener('click', () => select(stepId));
+      wide.replaceChildren(h('div', { class: 'stu-title', title: item.note }, backBtn, h('h2', {}, item.label)), item.id === 'screens' ? screensPanel() : camerasPanel());
     }
   };
 
@@ -221,13 +232,15 @@ function build(host) {
   });
 
   host.replaceChildren(
-    h('div', { class: 'stu-top' }, bar, dots, h('span', { class: 'stu-spacer' }), saveMark(), tvButton()),
-    h('div', { class: 'stu-rail' }, setupEl, showEl),
+    tvTop('Studio', bar, saveMark(), tvButton()),
     h('div', { class: 'stu-body' },
       h('div', { class: 'stu-left' },
+        showEl,
         h('div', { class: 'stu-screen' }, frame, h('span', { class: 'stu-edit-pill', 'aria-hidden': 'true' }, icon('edit', 12), 'Click a text to change it')),
-        h('div', { class: 'stu-controls' }, playBtn, h('span', { class: 'stu-spacer' }), sendBtn)),
-      panel));
+        h('div', { class: 'stu-controls' }, playBtn, h('span', { class: 'stu-spacer' }), sendBtn),
+        dots),
+      panel,
+      wide));
   // A text clicked in the preview: its field opens right there
   onPickText(({ keys, rect }) => {
     const items = textItems(keys);
@@ -241,7 +254,7 @@ function build(host) {
     requestAnimationFrame(() => document.querySelector('.stu-tedit input')?.focus());
   });
 
-  return { select, frame, dots, bar, stopPlayThrough };
+  return { select, frame, dots, bar, stopPlayThrough, countScreens };
 }
 
 async function renderStudio() {
@@ -251,10 +264,11 @@ async function renderStudio() {
     page ||= build(host);
     page.frame.setAttribute('src', `/studio/live?demo=1&edit=${editToken}`);
     page.select(currentId);
-    page.dots.refresh();
     page.bar.refresh();
+    const status = () => { page.dots.refresh(); page.countScreens(); };
+    status();
     clearInterval(statusTimer);
-    statusTimer = setInterval(page.dots.refresh, STATUS_MS);
+    statusTimer = setInterval(status, STATUS_MS);
   } catch (err) {
     toast.error(`Could not load the Studio: ${err.message}`);
   }

@@ -13,11 +13,11 @@
 }
 
 /* Tab Container & Panels */
-/* True-size values of the old zoomed 24px/28px padding and 1280px width */
 .tab-container {
-  padding: 32px 38px;
+  padding: 24px 32px 32px;
   flex: 1;
-  max-width: 1728px;
+  width: 100%;
+  max-width: calc(var(--page-max) + 64px);
 }
 
 .tab-pane {
@@ -28,6 +28,11 @@
 
 .tab-pane.active {
   display: flex;
+}
+
+@media (max-width: 800px) {
+  :root { --font-title: 700 24px/1.1 var(--font-ui); }
+  .tab-container { padding: 14px var(--space-4) 20px; }
 }
 
 /* 4-Card Metrics Grid */

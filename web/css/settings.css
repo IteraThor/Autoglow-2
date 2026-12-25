@@ -5,7 +5,7 @@
   flex-direction: row;
   align-items: flex-start;
   gap: var(--space-6);
-  max-width: 1040px;
+  max-width: var(--form-max);
 }
 
 /* --- Section menu ----------------------------------------------------------------------------------- */
@@ -19,7 +19,8 @@
 
 .st-title {
   margin: 0 0 var(--space-4);
-  font: 600 22px/1.2 var(--font-ui);
+  font: var(--font-title);
+  font-stretch: 108%;
   color: var(--text-primary);
 }
 
@@ -56,8 +57,7 @@
 }
 
 .st-nav-item:hover { background: var(--bg-panel); color: var(--text-primary); }
-.st-nav-item[aria-current="true"] { background: var(--bg-card); color: var(--text-primary); }
-.st-nav-item[aria-current="true"] svg { color: var(--accent-primary); }
+.st-nav-item[aria-current="true"] { background: var(--accent-primary); color: var(--accent-ink); font-weight: 600; }
 .st-nav-item:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
 
 .st-version {
@@ -160,7 +160,7 @@
 }
 
 .st-switch .mode-option[aria-pressed="true"] {
-  background: var(--bg-card-hover);
+  background: var(--bg-chosen);
   color: var(--text-primary);
   font-weight: 500;
   box-shadow: inset 0 0 0 1px var(--border-subtle);
@@ -175,7 +175,7 @@
   padding: 0;
   border: 0;
   border-radius: 11px;
-  background: #3a3c45;
+  background: var(--bg-input);
   cursor: pointer;
   transition: background-color 0.15s ease;
 }
@@ -188,12 +188,12 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--text-muted);
   transition: transform 0.15s ease;
 }
 
 .st-toggle[aria-checked="true"] { background: var(--accent-primary); }
-.st-toggle[aria-checked="true"]::after { transform: translateX(16px); }
+.st-toggle[aria-checked="true"]::after { background: var(--accent-ink); transform: translateX(16px); }
 .st-toggle:disabled { opacity: 0.5; cursor: progress; }
 .st-toggle:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 
@@ -222,7 +222,7 @@
 }
 
 .st-pin-actions #btnRemovePin { margin-right: auto; }
-#btnRemovePin[aria-pressed="true"] { background: var(--status-danger); color: #fff; }
+#btnRemovePin[aria-pressed="true"] { background: var(--status-danger); color: var(--accent-ink); }
 
 /* --- Narrow windows: menu as a row of chips above the section ------------------------------------------ */
 @media (max-width: 760px) {

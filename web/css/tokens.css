@@ -5,9 +5,9 @@
  */
 
 :root {
-  --accent-rgb: 20, 184, 166; /* --accent-primary as channels, for rgba(var(--accent-rgb), a) */
-  --danger-rgb: 244, 63, 94;
-  --warning-rgb: 245, 158, 11;
+  --accent-rgb: 243, 240, 230; /* --accent-primary as channels, for rgba(var(--accent-rgb), a) */
+  --danger-rgb: 255, 143, 133;
+  --warning-rgb: 245, 184, 75;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -21,6 +21,10 @@
   --fs-md: 14px;
   --fs-lg: 16px;
   --fs-xl: 20px;
+  --font-title: 700 28px/1.1 var(--font-ui); /* every page's title; add font-stretch: 108% */
+
+  --page-max: 1600px; /* every page */
+  --form-max: 1040px; /* pages that are lists of settings */
 
   --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.5);
 
@@ -148,7 +152,7 @@
 }
 
 .ui-dialog::backdrop {
-  background: rgba(10, 14, 20, 0.7);
+  background: rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(3px);
 }
 
@@ -218,7 +222,7 @@
 .ui-btn-primary {
   border-color: var(--accent-primary);
   background: var(--accent-primary);
-  color: #0b1416;
+  color: var(--accent-ink);
 }
 
 .ui-btn-primary:hover { background: var(--accent-primary-hover); }
@@ -226,7 +230,7 @@
 .ui-btn-danger {
   border-color: var(--status-danger);
   background: var(--status-danger);
-  color: #fff;
+  color: var(--accent-ink);
 }
 
 .ui-btn-danger:hover { background: rgba(var(--danger-rgb), 0.85); }

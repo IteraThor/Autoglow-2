@@ -8,6 +8,7 @@
 // tournament opens. ?follow=<board id> (or ?follow=1 for this PC's board): while a match runs on the
 // board, the TV shows its Autodarts follow page in the Bridge's TV mode (chrome_extension/follow_tv.js),
 // which comes back here with ?left=<match> when it's over. ?preview=1: the Club Stats page's preview, which also shows unsaved edits.
+// ?preview=1&still=<scene>: one scene as a small still picture for that page's running order.
 
 import './tv-compat.js';
 import { patch, reset } from './tournament-dom.js';
@@ -27,6 +28,7 @@ startLite('Club Stats');
 const sc = $('sc');
 const query = new URLSearchParams(location.search);
 const preview = query.has('preview');
+const still = query.get('still') || '';
 const fromTournament = query.get('from') === 'tournament';
 const follow = query.get('follow') || '';
 const FOLLOW_MS = 1000; // a match on the board shows on the TV within about a second
@@ -96,6 +98,7 @@ function resolveCfg() {
   fit();
   if (before === JSON.stringify(cfg) && !langChanged) return;
   header();
+  if (still) return;
   if (dataQuery() !== lastQuery) loadDataSoon();
   else if (S.ctx.data) refresh(true);
   // Other words or another font: the ticker's line is laid out again at once
@@ -164,8 +167,10 @@ async function loadData() {
     S.ctx.data = d;
     lastQuery = q;
     $('offline').hidden = true;
-    if (first) next();
-    else refresh(q !== lastShownQuery);
+    if (first) {
+      tellState();
+      next();
+    } else refresh(q !== lastShownQuery);
     lastShownQuery = q;
   } catch (err) {
     $('offline').hidden = false;
@@ -260,6 +265,7 @@ function restartRound() {
 
 // New numbers or settings: the slide on screen is drawn again in place
 function refresh(settingsChanged) {
+  tellState();
   if (settingsChanged) {
     const fresh = buildRound();
     const at = cur ? fresh.findIndex(s => s.key === cur.key) : -1;
@@ -293,6 +299,7 @@ function show(sl, html) {
   cur = sl;
   dots();
   progress(sl);
+  tellNow();
   if (sc.dataset.key === key) {
     patch(sc, html);
     settle();
@@ -417,6 +424,41 @@ function updateTicker() {
   $('stage').classList.toggle('with-tk', items.length > 0);
 }
 
+// --- The Club Stats page around the preview ----------------------------------------------------------------
+const tell = m => { if (preview && !still && parent !== window) parent.postMessage(m, location.origin); };
+// The scene on screen, how far through its slides, and what every TV holds
+function tellNow() {
+  const own = cur ? round.filter(s => s.id === cur.id) : [];
+  const i = own.indexOf(cur);
+  tell({ type: 'club-now', scene: cur ? cur.id : '', from: i / own.length, to: (i + 1) / own.length, secs: cur ? cur.secs : 0, hold: savedHold });
+}
+// The settings and numbers its small pictures are drawn from, and how many slides each scene has now
+function tellState() {
+  if (!preview || still) return;
+  const at = [spotPos, funPos];
+  const slides = {};
+  cfg.scenes.forEach(s => { slides[s.id] = sceneSlides(s.id, s.secs).length; });
+  [spotPos, funPos] = at;
+  tell({ type: 'club-state', cfg: Object.assign({}, cfg), data: S.ctx.data, roster: S.ctx.roster, slides });
+}
+// One of those pictures: drawn again whenever the page passes on new settings or numbers
+function startStill() {
+  document.documentElement.classList.add('still');
+  addEventListener('message', e => {
+    const m = e.data || {};
+    if (e.origin !== location.origin || m.type !== 'club-state') return;
+    saved = Object.assign({}, m.cfg, { clock: false });
+    S.ctx.data = m.data;
+    S.ctx.roster = m.roster;
+    resolveCfg();
+    header();
+    spotPos = funPos = 0;
+    cur = sceneSlides(still, 1)[0] || null;
+    patch(sc, cur ? cur.html() : S.empty());
+    settle();
+  });
+}
+
 // --- Back to the tournament ---------------------------------------------------------------------------
 async function checkTournament() {
   try {
@@ -468,10 +510,10 @@ document.addEventListener('dblclick', () => {
   else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
 });
 setTimeout(() => $('hint').classList.add('gone'), 4000);
-setInterval(header, 10000);
+if (!still) setInterval(header, 10000);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => ticker.relayout());
 
-if (preview && 'BroadcastChannel' in window) {
+if (preview && !still && 'BroadcastChannel' in window) {
   // The Club Stats page: unsaved edits, a scene shown for a moment, what every TV holds; a click on
   // the preview opens the scene on screen in the editor
   const ch = new BroadcastChannel('autoglow-clubstats-draft');
@@ -501,7 +543,8 @@ if (preview && 'BroadcastChannel' in window) {
   };
 }
 
-Promise.all([loadSettings(), loadRoster()]).then(() => {
+if (still) startStill();
+else Promise.all([loadSettings(), loadRoster()]).then(() => {
   header();
   loadData();
 });

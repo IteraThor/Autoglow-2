@@ -1,10 +1,11 @@
 // AutoGlow 2 - Overlay page: how Autodarts' match page looks on every board while it plays a Local
 // Tournament match (drawn by the Bridge, chrome_extension/match.js). The look (the same as the Studio's
 // and the Dashboard's, or the boards' own: src/look.rs), the whole page restyled or only panels on top, the
-// style, and for each screen shape (landscape, portrait) its own parts and where its boxes stand.
+// style, and for each screen shape (landscape, portrait) its own parts and where its boxes stand. No tabs:
+// under the preview what shows in it, next to it one list of how it looks, each row with what is set now.
 // Pictures instead of notes: the preview is the Bridge's own code on a stand-in match page
 // (web/studio/overlay.html) at a board screen's real size. In it a click selects a part, a drag moves
-// a box, the handles size and widen it; the Layout tab edits the selected box. Changes save by
+// a box, the handles size and widen it; the selected box's controls open under the preview. Changes save by
 // themselves (/api/overlay) and the boards of a tournament this PC hosts follow at once. Score & board:
 // Autodarts' own parts drawn anew (overlay.face): the score, the cards, the darts, the dartboard.
 
@@ -13,7 +14,7 @@ import { h } from '../core/dom.js';
 import { toast } from '../core/toast.js';
 import * as studio from './studio-core.js';
 import { icon } from './studio-core.js';
-import { lookPicker, section, segmented } from './studio-parts.js';
+import { cfgGroup, cfgLine, lookPicker, pickRow, segmented, switchLine, tvTop } from './studio-parts.js';
 import { presetBar } from './event-presets.js';
 
 const $ = id => document.getElementById(id);
@@ -36,7 +37,7 @@ const PARTS = [
   ['next', 'Up next', 'next', 'Other boards and the next matches'],
   ['winner', 'Winner', 'trophy', 'Banner for the winner, with Start next match'],
   ['ticker', 'Ticker', 'ticker', 'Results, other boards and what\'s next along an edge'],
-  ['logo', 'Logo', 'image', 'The event logo from Dashboard › Event'],
+  ['logo', 'Logo', 'image', 'The event logo from Tournament › Event'],
   ['clock', 'Clock', 'clock', 'The time, or how long the match runs'],
   ['note', 'Note', 'edit', 'A line of your own'],
   ['glow', 'Board glow', 'zap', 'A ring of light around the dartboard']
@@ -76,7 +77,6 @@ let pending = {};
 let saveTimer = null;
 let page = null;
 let statusTimer = null;
-let tab = 'look';
 let picked = null;          // the part selected in the preview: { key, part, box, moved }
 let view = { orient: 'landscape', scene: 'play', format: 'ko', size: {}, grid: false };
 try { Object.assign(view, JSON.parse(localStorage.getItem(viewKey)) || {}); } catch (err) { /* defaults */ }
@@ -173,7 +173,6 @@ function setView(patch) {
 /** Select a box (or part) in the preview from the page */
 function pick(key, part) {
   picked = key || part ? { key, part: part || BOX[key]?.[2] || key, box: null, moved: !!(key && scr().boxes?.[key]) } : null;
-  tab = 'layout';
   page?.refresh();
   sendPreview(false, picked ? { key: picked.key, part: picked.part } : null);
 }
@@ -184,7 +183,6 @@ addEventListener('message', ({ data, origin }) => {
   if (data.orient && data.orient !== view.orient) return;
   if (data.type === 'ag-select') {
     picked = data.part ? { key: data.key, part: data.part, box: data.box, moved: data.moved } : null;
-    if (picked) tab = 'layout';
     page.refresh();
   }
   if (data.type === 'ag-move' && data.key) {
@@ -223,19 +221,9 @@ function statusChips() {
 }
 
 // --- Small controls ---------------------------------------------------------------------------------
-/** A row of picture tiles for one choice: [value, name, icon name or picture, note] */
-function choice(key, options, get, set) {
-  return h('div', { class: 'stu-tiles ovl-choice' }, ...options.map(([v, name, p, note]) => {
-    const on = get() === v;
-    const b = h('button', { type: 'button', class: `stu-tile${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: note || name, 'data-fk': `${key}-${v}` },
-      typeof p === 'string' ? icon(p, 22) : p, h('span', {}, name));
-    b.addEventListener('click', () => set(v));
-    return b;
-  }));
-}
 /** A slider with its value; onInput while dragging, onChange when let go */
 function slider(label, ico, min, max, step, value, fmt, onInput, onChange) {
-  const r = h('input', { type: 'range', min, max, step, value, class: 'dsh-range', 'aria-label': label });
+  const r = h('input', { type: 'range', min, max, step, value, class: 'dsh-range', 'aria-label': label, 'data-fk': `sl-${label}` });
   const val = h('span', { class: 'dsh-val' }, fmt(value));
   r.addEventListener('input', () => { val.textContent = fmt(Number(r.value)); onInput?.(Number(r.value)); });
   r.addEventListener('change', () => onChange(Number(r.value)));
@@ -244,124 +232,98 @@ function slider(label, ico, min, max, step, value, fmt, onInput, onChange) {
 /** A little picture for a style choice (web/css/overlay.css draws it) */
 const pic = cls => h('span', { class: `ovl-pic ${cls}`, 'aria-hidden': 'true' }, h('i'));
 
-// --- Tabs -------------------------------------------------------------------------------------------
+// --- The settings, as one list ------------------------------------------------------------------------
 // The two ways: the whole page in the look, or only panels on Autodarts' own page (little pictures)
-function skinCard(id, name, note) {
-  const on = S.skin === id;
-  const p = h('span', { class: `ovl-skin-pic is-${id}`, 'aria-hidden': 'true' }, h('i', { class: 'c' }), h('i', { class: 'b' }), h('i', { class: 'c' }), h('i', { class: 'p' }), h('i', { class: 'p' }));
-  const b = h('button', { type: 'button', class: `dsh-preset ovl-skin${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: note, 'data-fk': `skin-${id}` }, p, h('b', {}, name));
-  b.addEventListener('click', () => change({ skin: id }));
-  return b;
-}
+const skinPic = id => h('span', { class: `ovl-skin-pic is-${id}`, 'aria-hidden': 'true' }, h('i', { class: 'c' }), h('i', { class: 'b' }), h('i', { class: 'c' }), h('i', { class: 'p' }), h('i', { class: 'p' }));
 
-function lookTab() {
+function lookGroup() {
   const st = S.style || {};
   const font = (v, name, family) => [v, name, h('b', { class: 'ovl-aa', style: family ? `font-family:${family}` : '' }, 'Aa')];
-  return [
-    section('Screen', h('div', { class: 'dsh-presets ovl-skins' },
-      skinCard('page', 'Whole page', 'Autodarts\' page turns into the tournament\'s: background, player cards, bars and buttons in the look'),
-      skinCard('panels', 'Panels only', 'Autodarts\' page stays as it is; the tournament panels go around it'))),
+  const event = h('a', { class: 'cfg-head', href: '/dashboard', 'data-link': '', title: 'The event name and logo come from the Tournament page' },
+    h('span', { class: 'cfg-label' }, 'Event'), h('span', { class: 'cfg-now' }, S.event?.title ? h('span', { translate: 'no' }, S.event.title) : 'Name and logo: Tournament › Event'), icon('right', 16));
+  return cfgGroup('Look',
+    pickRow('Screen', 'skin', [['page', 'Whole page', skinPic('page'), 'Autodarts\' page turns into the tournament\'s: background, player cards, bars and buttons in the look'],
+      ['panels', 'Panels only', skinPic('panels'), 'Autodarts\' page stays as it is; the tournament panels go around it']], S.skin, v => change({ skin: v })),
     // The look: the same on Studio, Dashboard and Overlay, or the boards' own
-    lookPicker({ page: 'overlay', onPick: v => { S.look_now = { look: v.overlay.theme, accent: v.overlay.accent }; sendPreview(); } }),
-    section('Big letters', choice('font', [font('look', 'Look'), font('bebas', 'Bebas', '"Bebas Neue"'), font('oswald', 'Oswald', 'Oswald'), font('anton', 'Anton', 'Anton'),
-      font('unbounded', 'Unbounded', 'Unbounded'), font('serif', 'Serif', '"DM Serif Display",serif'), font('black', 'Black', '"Archivo Black"')], () => st.font || 'look', v => change({ style: { font: v } })))
-  ];
+    lookPicker({ page: 'overlay', onPick: v => { S.look_now = { look: v.overlay.theme, accent: v.overlay.accent }; page.refresh(); sendPreview(); } }),
+    pickRow('Big letters', 'font', [font('look', 'Look'), font('bebas', 'Bebas', '"Bebas Neue"'), font('oswald', 'Oswald', 'Oswald'), font('anton', 'Anton', 'Anton'),
+      font('unbounded', 'Unbounded', 'Unbounded'), font('serif', 'Serif', '"DM Serif Display",serif'), font('black', 'Black', '"Archivo Black"')], st.font || 'look', v => change({ style: { font: v } })),
+    h('div', { class: 'cfg-row' }, event));
 }
 
-function styleTab() {
+function styleGroup() {
   const st = S.style || {};
-  const whole = S.skin === 'page';
+  const off = S.skin === 'page' ? '' : 'Only with Screen: Whole page';
   const setStyle = k => v => change({ style: { [k]: v } });
-  return [
-    section('Panels', slider('See-through', 'blur', 30, 100, 2, st.opacity ?? 92, v => `${100 - v} %`, null, setStyle('opacity')),
-      choice('corners', [['look', 'Look', pic('c-look')], ['square', 'Square', pic('c-square')], ['soft', 'Soft', pic('c-soft')], ['round', 'Round', pic('c-round')]],
-        () => st.corners || 'look', setStyle('corners'))),
-    section('Motion', choice('motion', [['fade', 'Fade', 'waves'], ['slide', 'Slide', 'next'], ['pop', 'Pop', 'zap'], ['none', 'Still', 'minus']], () => st.motion || 'fade', setStyle('motion'))),
-    h('div', { class: `dsh-group${whole ? '' : ' is-off'}`, title: whole ? '' : 'For Look › Screen › Whole page' },
-      section('Page background', choice('bg', [['look', 'Look', pic('b-look')], ['plain', 'Plain', pic('b-plain')], ['spot', 'Spotlight', pic('b-spot')], ['grid', 'Grid', pic('b-grid')],
-        ['dots', 'Dots', pic('b-dots')], ['lines', 'Lines', pic('b-lines')]], () => st.bg || 'look', setStyle('bg'))),
-      section('Player throwing', choice('card', [['fill', 'Filled', pic('k-fill')], ['outline', 'Outline', pic('k-outline')], ['glow', 'Glow', pic('k-glow')]], () => st.card || 'fill', setStyle('card'))))
-  ];
+  return cfgGroup('Style',
+    pickRow('Corners', 'corners', [['look', 'Look', pic('c-look')], ['square', 'Square', pic('c-square')], ['soft', 'Soft', pic('c-soft')], ['round', 'Round', pic('c-round')]], st.corners || 'look', setStyle('corners')),
+    cfgLine('See-through', slider('See-through', 'blur', 30, 100, 2, st.opacity ?? 92, v => `${100 - v} %`, null, setStyle('opacity'))),
+    pickRow('Motion', 'motion', [['fade', 'Fade', 'waves'], ['slide', 'Slide', 'next'], ['pop', 'Pop', 'zap'], ['none', 'Still', 'minus']], st.motion || 'fade', setStyle('motion')),
+    pickRow('Page background', 'bg', [['look', 'Look', pic('b-look')], ['plain', 'Plain', pic('b-plain')], ['spot', 'Spotlight', pic('b-spot')], ['grid', 'Grid', pic('b-grid')],
+      ['dots', 'Dots', pic('b-dots')], ['lines', 'Lines', pic('b-lines')]], st.bg || 'look', setStyle('bg'), off),
+    pickRow('Player throwing', 'card', [['fill', 'Filled', pic('k-fill')], ['outline', 'Outline', pic('k-outline')], ['glow', 'Glow', pic('k-glow')]], st.card || 'fill', setStyle('card'), off));
 }
 
-/** The screen shape being edited: the same switch as under the preview */
-function screenSwitch() {
-  const seg = segmented(ORIENTS.map(o => ({ ...o, label: ORIENT_NAME[o.value] })), view.orient, v => page.orients.set(v), 'Screen');
-  return h('div', { class: 'ovl-screenbar' }, seg);
-}
-
-function partsTab() {
-  const tiles = PARTS.map(([key, name, ico, note]) => {
-    const on = partOn(key);
-    const b = h('button', { type: 'button', class: `stu-tile${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: note, 'data-fk': `part-${key}` }, icon(ico, 22), h('span', {}, name));
-    b.addEventListener('click', () => {
-      changeScreen({ parts: { ...scr().parts, [key]: !on } });
+// --- Under the preview: what shows on this screen shape ----------------------------------------------
+function partsGroup() {
+  const other = view.orient === 'landscape' ? 'portrait' : 'landscape';
+  const parts = PARTS.map(([key, name, ico, note]) => {
+    const box = BOXES.find(b => b[2] === key)?.[0];
+    const isPicked = picked?.part === key;
+    const moved = BOXES.some(b => b[2] === key && scr().boxes?.[b[0]]);
+    return switchLine(name, `part-${key}`, ico, note, partOn(key), on => {
+      changeScreen({ parts: { ...scr().parts, [key]: on } });
       // A part of another moment: the preview goes there
       const scene = key === 'intro' ? 'intro' : key === 'winner' ? 'won' : null;
       if (scene && scene !== view.scene) page.scenes.set(scene);
-    });
-    return b;
+    }, { onName: box ? () => pick(isPicked ? null : box) : null, picked: isPicked, mark: moved ? h('i', { class: 'ovl-moved', title: 'Moved' }) : null });
   });
-  const other = view.orient === 'landscape' ? 'portrait' : 'landscape';
-  const copy = h('button', { type: 'button', class: 'stu-btn ovl-copy', title: `The parts switched on as on ${ORIENT_NAME[other].toLowerCase()} screens` }, icon('copy', 14), `Same as ${ORIENT_NAME[other].toLowerCase()}`);
-  copy.addEventListener('click', () => changeScreen({ parts: { ...S[other].parts } }));
-  const presets = PRESETS.map(p => {
-    const on = Object.keys(DEFAULT_PARTS).every(k => (scr().parts?.[k] !== false) === p.parts[k]);
-    const b = h('button', { type: 'button', class: `stu-tile${on ? ' is-on' : ''}`, title: p.title, 'data-fk': `preset-${p.id}` }, icon(p.ico, 22), h('span', {}, p.name));
+  const sets = PRESETS.map(p => {
+    const on = Object.keys(DEFAULT_PARTS).every(k => partOn(k) === p.parts[k]);
+    const b = h('button', { type: 'button', class: `stu-btn stu-chip${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: p.title, 'data-fk': `preset-${p.id}` }, p.name);
     b.addEventListener('click', () => changeScreen({ parts: { ...p.parts } }));
     return b;
   });
+  const copy = h('button', { type: 'button', class: 'stu-btn stu-chip', title: `The parts switched on as on ${ORIENT_NAME[other].toLowerCase()} screens`, 'data-fk': 'parts-copy' }, icon('copy', 14), `Same as ${other}`);
+  copy.addEventListener('click', () => changeScreen({ parts: { ...S[other].parts } }));
   const secs = segmented([2, 4, 6, 8].map(n => ({ value: String(n), label: `${n} s` })), String(S.intro_secs || 4), v => { change({ intro_secs: Number(v) }); if (view.scene === 'intro') sendPreview(true); else page.scenes.set('intro'); }, 'Walk-on length');
   const tkPos = segmented([{ value: 'bottom', label: 'Bottom' }, { value: 'top', label: 'Top' }], S.style?.ticker_pos || 'bottom', v => change({ style: { ticker_pos: v } }), 'Ticker edge');
   const tkSpeed = segmented([{ value: 'slow', label: 'Slow' }, { value: 'normal', label: 'Normal' }, { value: 'fast', label: 'Fast' }], S.ticker_speed || 'normal', v => change({ ticker_speed: v }), 'Ticker speed');
   const clock = segmented([{ value: 'time', label: 'Time' }, { value: 'match', label: 'Match time' }, { value: 'both', label: 'Both' }], S.clock || 'time', v => change({ clock: v }), 'Clock');
   const note = h('input', { type: 'text', class: 'stu-input ovl-note', maxlength: 140, value: S.note || '', placeholder: 'Bar open until 2 · Final at 22:00', 'aria-label': 'Note', 'data-fk': 'note-text' });
   note.addEventListener('input', () => change({ note: note.value }, { quiet: true }));
-  // Writing a note switches it on
-  note.addEventListener('focus', () => { if (!partOn('note')) changeScreen({ parts: { ...scr().parts, note: true } }); });
-  const opt = (key, ...content) => h('div', { class: `ovl-opt${partOn(key) ? '' : ' is-off'}` }, section(PART_NAME[key], ...content));
-  return [
-    screenSwitch(),
-    section('Ready-made', h('div', { class: 'stu-tiles ovl-tiles' }, ...presets)),
-    section('Shown', h('div', { class: 'stu-tiles ovl-tiles' }, ...tiles), copy),
-    opt('intro', secs),
-    opt('ticker', h('div', { class: 'ovl-row' }, tkPos, tkSpeed)),
-    opt('clock', clock),
-    opt('note', note),
-    h('a', { class: 'stu-btn ovl-event', href: '/dashboard', 'data-link': '', title: 'The event name and logo come from the Dashboard' }, icon('image', 14), S.event?.title || S.event?.logo ? `Event: ${S.event.title || 'logo'}` : 'Event name and logo: Dashboard › Event')
-  ];
+  return cfgGroup(`Shown on ${view.orient} screens`,
+    cfgLine('Ready-made', ...sets, copy),
+    h('div', { class: 'cfg-switches ovl-parts' }, ...parts),
+    // What a part has to set shows while the part does
+    partOn('intro') && cfgLine('Walk-on length', secs),
+    partOn('ticker') && cfgLine('Ticker', tkPos, tkSpeed),
+    partOn('clock') && cfgLine('Clock', clock),
+    partOn('note') && cfgLine('Note', note));
 }
 
-function layoutTab() {
+/** The boxes: how to move them, and the selected one's controls */
+function boxPanel() {
   const boxes = scr().boxes || {};
   const sel = picked;
-  const chips = h('div', { class: 'ovl-boxes' }, ...BOXES.map(([key, name, part]) => {
-    const on = sel?.key === key;
-    const b = h('button', { type: 'button', class: `stu-btn stu-chip ovl-box${on ? ' is-on' : ''}${partOn(part) ? '' : ' is-hidden'}`, 'aria-pressed': String(on), 'data-fk': `box-${key}` },
-      boxes[key] ? h('i', { class: 'ovl-moved', title: 'Moved' }) : null, name);
-    b.addEventListener('click', () => pick(on ? null : key));
-    return b;
-  }));
-  const moved = Object.keys(boxes).length;
-  const reset = h('button', { type: 'button', class: 'stu-btn', disabled: !moved, title: 'Every box back where the layout puts it' }, icon('reset', 14), 'All back to auto');
-  reset.addEventListener('click', () => { changeScreen({ boxes: {} }); if (picked) picked.moved = false; toast.info(`${ORIENT_NAME[view.orient]}: every box back to auto.`); });
-  const grid = h('button', { type: 'button', class: `stu-btn stu-chip${view.grid ? ' is-on' : ''}`, 'aria-pressed': String(!!view.grid), title: 'Lines every 5 % in the preview' }, icon('table', 14), 'Grid');
-  grid.addEventListener('click', () => { setView({ grid: !view.grid }); page.refresh(); });
-
-  const out = [screenSwitch(), section('Boxes', chips, h('div', { class: 'ovl-row' }, reset, grid))];
   if (!sel) {
-    out.push(h('div', { class: 'ovl-hint' }, icon('frame', 28), h('span', {}, 'Drag a box in the preview. Corner: size. Side: width.')));
-    return out;
+    const moved = Object.keys(boxes).length;
+    const reset = h('button', { type: 'button', class: 'stu-btn stu-chip', disabled: !moved, title: 'Every box back where the layout puts it' }, icon('reset', 14), 'All back to auto');
+    reset.addEventListener('click', () => { changeScreen({ boxes: {} }); toast.info(`${ORIENT_NAME[view.orient]}: every box back to auto.`); });
+    const grid = h('button', { type: 'button', class: `stu-btn stu-chip${view.grid ? ' is-on' : ''}`, 'aria-pressed': String(!!view.grid), title: 'Lines every 5 % in the preview', 'data-fk': 'ovl-grid' }, icon('table', 14), 'Grid');
+    grid.addEventListener('click', () => { setView({ grid: !view.grid }); page.refresh(); });
+    return h('div', { class: 'ovl-hint' }, icon('frame', 20), h('span', {}, 'Drag a box in the preview. Corner: size. Side: width.'), grid, reset);
   }
   const name = BOX[sel.key]?.[1] || PART_NAME[sel.part] || sel.part;
   const on = partOn(sel.part);
   const eye = h('button', { type: 'button', class: `stu-btn stu-chip${on ? ' is-on' : ''}`, 'aria-pressed': String(on) }, icon('eye', 14), on ? 'Shown' : 'Hidden');
   eye.addEventListener('click', () => changeScreen({ parts: { ...scr().parts, [sel.part]: !on } }));
-  const head = h('div', { class: 'ovl-insp-head' }, h('b', {}, name), eye);
+  // Two boxes for one part: the other side is a click away
+  const side = sel.part === 'run' && sel.key ? segmented([{ value: 'runL', label: 'Run left' }, { value: 'runR', label: 'Run right' }], sel.key, v => pick(v), 'Box') : h('b', {}, name);
+  const head = h('div', { class: 'ovl-insp-head' }, side, eye);
   const cur = sel.key ? boxes[sel.key] || sel.box : null;
   if (!cur) {
-    out.push(h('div', { class: 'ovl-insp' }, head, sel.key ? null : h('div', { class: 'ovl-hint is-small' }, 'Stays where it belongs')));
-    return out;
+    return h('div', { class: 'ovl-insp' }, head, sel.key ? null : h('div', { class: 'ovl-hint is-small' }, 'Stays where it belongs'));
   }
   const base = () => ({ ...(scr().boxes?.[sel.key] || sel.box) });
   const put = (patch, opts) => { const b = { ...base(), ...patch }; picked = { ...sel, box: { ...sel.box, ...b }, moved: true }; setBox(sel.key, b, opts); };
@@ -373,17 +335,15 @@ function layoutTab() {
   const H = b => (sel.box?.h || 10) * ((b.s || 1) / (sel.box?.s || 1));
   const auto = h('button', { type: 'button', class: 'stu-btn', disabled: !boxes[sel.key], title: 'Back where the layout puts it' }, icon('reset', 14), 'Auto');
   auto.addEventListener('click', () => { picked = { ...sel, moved: false }; setBox(sel.key, null); });
-  out.push(h('div', { class: 'ovl-insp' }, head,
+  return h('div', { class: 'ovl-insp' }, head,
     size, width,
     h('div', { class: 'ovl-align' },
       align('left', 'Left edge', () => ({ x: 1 })), align('mirror', 'Centre', b => ({ x: Math.max(0, (100 - W(b)) / 2) })), align('right', 'Right edge', b => ({ x: Math.max(0, 99 - W(b)) })),
       h('span', { class: 'ovl-sep' }),
       align('chevron', 'Top', () => ({ y: 1 })), align('minus', 'Middle', b => ({ y: Math.max(0, (100 - H(b)) / 2) })), align('download', 'Bottom', b => ({ y: Math.max(0, 99 - H(b)) })),
       h('span', { class: 'stu-spacer' }), auto),
-    h('div', { class: 'ovl-hint is-small' }, `${boxes[sel.key] ? 'Moved' : 'Auto'} · arrows nudge, Shift further, Alt no snapping, Del hides`)));
-  return out;
+    h('div', { class: 'ovl-hint is-small' }, `${boxes[sel.key] ? 'Moved' : 'Auto'} · arrows nudge, Shift further, Alt no snapping, Del hides`));
 }
-
 
 // Score & board: Autodarts' own parts, each choice a little picture of itself
 const FACE_DEFAULT = { score: 'auto', card: 'classic', throws: 'classic', board: 'classic', frame: 'none', markers: 'look', checkout: true, target: true, moments: true, logos: true };
@@ -413,52 +373,31 @@ function boardPic(k) {
 const framePic = k => h('span', { class: `ovl-bd ovl-fr f-${k}`, 'aria-hidden': 'true', style: '--r:#E72946;--g:#009856;--d:#01040B;--l:#EAD3C4;--sur:#060C1A' });
 const markPic = k => h('span', { class: `ovl-mk m-${k}`, 'aria-hidden': 'true' }, h('i', {}, k === 'look' ? '1' : ''), h('i', {}, k === 'look' ? '2' : ''));
 
-function faceTab() {
+const MOMENTS = [['180', '180', 'flame'], ['bust', 'Bust', 'minus'], ['leg', 'Game shot', 'trophy']];
+
+function faceGroup() {
   const f = { ...FACE_DEFAULT, ...(S.face || {}) };
   // A change here: the preview shows the match being played
-  const set = (k) => (v) => { change({ face: { [k]: v } }); if (view.scene !== 'play') page.scenes.set('play'); };
-  const look = resolved().look;
-  const autoName = { classic: 'Autodarts', broadcast: 'TV', flap: 'Flap', roll: 'Roll', led: 'LED', neon: 'Neon' }[FACE_AUTO[look] || 'classic'];
-  const toggles = [['checkout', 'Checkout', 'target', 'The way out at 170 or less, on the card of the player throwing'],
-    ['target', 'Target', 'zap', 'The checkout\'s next dart lit on the board'],
-    ['moments', 'Moments', 'flame', '180, 140+, 100+, bust and the leg\'s last dart, big over the board'],
-    ['logos', 'Board logos', 'image', 'The logos printed on the dartboard']].map(([k, name, ico, note]) => {
-    const on = f[k] !== false;
-    const b = h('button', { type: 'button', class: `stu-tile${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: note, 'data-fk': `face-${k}` }, icon(ico, 22), h('span', {}, name));
-    b.addEventListener('click', () => set(k)(!on));
-    return b;
-  });
-  const showMoment = (k, label, ico) => {
-    const b = h('button', { type: 'button', class: 'stu-btn', title: `Show it in the preview` }, icon(ico, 14), label);
-    b.addEventListener('click', () => { if (view.scene !== 'play') page.scenes.set('play'); setTimeout(() => sendPreview(false, undefined, k), view.scene === 'play' ? 0 : 300); });
-    return b;
-  };
-  return [
-    section('Score', choice('fscore', [['auto', `Look · ${autoName}`, scorePic('auto'), 'The look\'s own score'], ['classic', 'Autodarts', scorePic('classic')], ['broadcast', 'TV', scorePic('broadcast')],
-      ['flap', 'Flap', scorePic('flap')], ['roll', 'Roll', scorePic('roll')], ['led', 'LED', scorePic('led')], ['neon', 'Neon', scorePic('neon')]], () => f.score, set('score'))),
-    section('Player cards', choice('fcard', [['classic', 'Autodarts', cardPic('classic')], ['strip', 'Strip', cardPic('strip')], ['lower', 'Lower third', cardPic('lower')], ['minimal', 'Minimal', cardPic('minimal')]],
-      () => f.card, set('card'))),
-    section('Darts', choice('fthrows', [['classic', 'Autodarts', throwPic('classic')], ['tiles', 'Tiles', throwPic('tiles')]], () => f.throws, set('throws'))),
-    section('Dartboard', choice('fboard', [['classic', 'Autodarts', boardPic('classic')], ['look', 'Look', boardPic('look')], ['mono', 'Mono', boardPic('mono')], ['neon', 'Neon', boardPic('neon')], ['wire', 'Blueprint', boardPic('wire')], ['gold', 'Gold', boardPic('gold')]],
-      () => f.board, set('board'))),
-    section('Board frame', choice('fframe', [['none', 'No frame', framePic('none')], ['leds', 'Lights', framePic('leds')], ['rings', 'Rings', framePic('rings')]], () => f.frame, set('frame'))),
-    section('Hit markers', choice('fmarkers', [['look', 'Darts 1-2-3', markPic('look')], ['classic', 'Autodarts darts', markPic('classic')]], () => f.markers, set('markers'))),
-    section('Extras', h('div', { class: 'stu-tiles ovl-tiles' }, ...toggles),
-      h('div', { class: 'ovl-row' }, showMoment('180', 'Show 180', 'flame'), showMoment('bust', 'Show bust', 'minus'), showMoment('leg', 'Show game shot', 'trophy')))
-  ];
+  const set = k => v => { change({ face: { [k]: v } }); if (view.scene !== 'play') page.scenes.set('play'); };
+  const autoName = { classic: 'Autodarts', broadcast: 'TV', flap: 'Flap', roll: 'Roll', led: 'LED', neon: 'Neon' }[FACE_AUTO[resolved().look] || 'classic'];
+  return cfgGroup('Score & board',
+    pickRow('Score', 'fscore', [['auto', `Look · ${autoName}`, scorePic('auto'), 'The look\'s own score'], ['classic', 'Autodarts', scorePic('classic')], ['broadcast', 'TV', scorePic('broadcast')],
+      ['flap', 'Flap', scorePic('flap')], ['roll', 'Roll', scorePic('roll')], ['led', 'LED', scorePic('led')], ['neon', 'Neon', scorePic('neon')]], f.score, set('score')),
+    pickRow('Player cards', 'fcard', [['classic', 'Autodarts', cardPic('classic')], ['strip', 'Strip', cardPic('strip')], ['lower', 'Lower third', cardPic('lower')], ['minimal', 'Minimal', cardPic('minimal')]], f.card, set('card')),
+    pickRow('Darts', 'fthrows', [['classic', 'Autodarts', throwPic('classic')], ['tiles', 'Tiles', throwPic('tiles')]], f.throws, set('throws')),
+    pickRow('Dartboard', 'fboard', [['classic', 'Autodarts', boardPic('classic')], ['look', 'Look', boardPic('look')], ['mono', 'Mono', boardPic('mono')], ['neon', 'Neon', boardPic('neon')], ['wire', 'Blueprint', boardPic('wire')], ['gold', 'Gold', boardPic('gold')]], f.board, set('board')),
+    pickRow('Board frame', 'fframe', [['none', 'No frame', framePic('none')], ['leds', 'Lights', framePic('leds')], ['rings', 'Rings', framePic('rings')]], f.frame, set('frame')),
+    pickRow('Hit markers', 'fmarkers', [['look', 'Darts 1-2-3', markPic('look')], ['classic', 'Autodarts darts', markPic('classic')]], f.markers, set('markers')),
+    h('div', { class: 'cfg-switches' }, ...[['checkout', 'Checkout', 'target', 'The way out at 170 or less, on the card of the player throwing'],
+      ['target', 'Target', 'zap', 'The checkout\'s next dart lit on the board'],
+      ['moments', 'Moments', 'flame', '180, 140+, 100+, bust and the leg\'s last dart, big over the board'],
+      ['logos', 'Board logos', 'image', 'The logos printed on the dartboard']].map(([k, name, ico, note]) => switchLine(name, `face-${k}`, ico, note, f[k] !== false, set(k)))));
 }
-
-const TABS = [
-  ['look', 'Look', lookTab, 'palette', 'The whole page or panels only, colours and fonts'],
-  ['style', 'Style', styleTab, 'blur', 'Panels, corners, motion and the page'],
-  ['face', 'Score & board', faceTab, 'gauge', 'Autodarts\' score, player cards, darts and dartboard in other looks'],
-  ['parts', 'Parts', partsTab, 'layers', 'What shows, for each screen shape'],
-  ['layout', 'Layout', layoutTab, 'layout', 'Where the boxes stand, for each screen shape']
-];
 
 // --- The page ------------------------------------------------------------------------------------
 function build(host) {
-  const panel = h('div', { class: 'stu-panel dsh-panel' });
+  const panel = h('div', { class: 'cfg-all' });
+  const below = h('div', { class: 'cfg-all' });
   const frame = h('iframe', { src: '/overlay/preview', title: 'Board preview', class: 'ovl-frame' });
   const screen = h('div', { class: 'stu-screen ovl-screen' }, frame);
   const dots = statusChips();
@@ -468,21 +407,6 @@ function build(host) {
     afterSwitch: renderOverlay,
     suggestName: () => S.event?.title || ''
   });
-  const tabs = h('div', { class: 'stu-group dsh-rail', role: 'tablist', 'aria-label': 'Overlay' }, h('span', { class: 'stu-pill' }),
-    ...TABS.map(([id, label, , ico, note]) => {
-      const b = h('button', { type: 'button', role: 'tab', class: 'stu-stage', 'data-id': id, title: note }, icon(ico, 22), h('span', {}, label));
-      b.addEventListener('click', () => { tab = id; refresh(true); });
-      return b;
-    }));
-  const placePill = () => {
-    const btn = tabs.querySelector('.stu-stage.is-on');
-    tabs.classList.toggle('has-pill', !!btn);
-    if (!btn) return;
-    const pill = tabs.querySelector('.stu-pill');
-    pill.style.left = `${btn.offsetLeft}px`;
-    pill.style.width = `${btn.offsetWidth}px`;
-  };
-  new ResizeObserver(placePill).observe(tabs);
 
   // The board screen at its real size, scaled into the preview box
   const fit = () => {
@@ -511,22 +435,27 @@ function build(host) {
   scenes.set = v => scenes.querySelector(`[data-value="${v}"]`)?.click();
   orients.set = v => orients.querySelector(`[data-value="${v}"]`)?.click();
 
-  const refresh = (fresh = false) => {
-    tabs.querySelectorAll('.stu-stage').forEach(b => { const on = b.dataset.id === tab; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); });
-    placePill();
-    const fk = panel.contains(document.activeElement) ? document.activeElement.dataset?.fk : null;
-    panel.classList.toggle('is-quiet', !fresh);
-    panel.replaceChildren(...TABS.find(t => t[0] === tab)[2]().filter(Boolean));
-    if (fk) panel.querySelector(`[data-fk="${fk}"]`)?.focus();
+  const moments = MOMENTS.map(([k, label, ico]) => {
+    const b = h('button', { type: 'button', class: 'stu-btn stu-chip', title: 'Show it in the preview' }, icon(ico, 14), label);
+    b.addEventListener('click', () => { const wait = view.scene === 'play' ? 0 : 300; if (wait) scenes.set('play'); setTimeout(() => sendPreview(false, undefined, k), wait); });
+    return b;
+  });
+
+  const refresh = () => {
+    const fk = host.contains(document.activeElement) ? document.activeElement.dataset?.fk : null;
+    below.replaceChildren(boxPanel(), partsGroup());
+    panel.replaceChildren(lookGroup(), styleGroup(), faceGroup());
+    if (fk) host.querySelector(`[data-fk="${fk}"]`)?.focus({ preventScroll: true });
   };
 
   host.replaceChildren(
-    h('div', { class: 'stu-top' }, bar, dots, h('span', { class: 'stu-spacer' }), saveMark()),
-    tabs,
+    tvTop('Overlay', bar, saveMark()),
     h('div', { class: 'stu-body ovl-body' },
       h('div', { class: 'stu-left' },
         screen,
-        h('div', { class: 'dsh-now ovl-view' }, orients, sizes, scenes, replay, formats)),
+        h('div', { class: 'dsh-now ovl-view' }, orients, sizes, scenes, replay, formats, ...moments),
+        below,
+        dots),
       panel));
   return { frame, dots, bar, refresh, fit, scenes, orients };
 }
@@ -537,7 +466,7 @@ async function renderOverlay() {
     const [fresh] = await Promise.all([api('/api/overlay'), studio.loadSettings()]);
     if (S) Object.assign(S, fresh, pending); else S = fresh;
     if (!page) { previewReady = false; page = build(host); }
-    page.refresh(true);
+    page.refresh();
     page.fit();
     sendPreview();
     page.dots.refresh();

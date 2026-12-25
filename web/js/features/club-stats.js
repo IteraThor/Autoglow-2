@@ -1,15 +1,16 @@
 // AutoGlow 2 - Club Stats page: what the TVs show while nothing else is going on (/club/live): the club
-// players' numbers as scenes in a rotation. Pictures instead of notes: a click on a scene shows it in the
-// preview with its options below; a click on the preview opens the scene that is on screen. Changes save
-// by themselves (/api/club-screen) and every TV follows within a few seconds. "On all TVs now" holds one
-// scene on every TV. The event preset at the top keeps all of it together with the Studio, Dashboard and
-// Overlay (web/js/features/event-presets.js).
+// players' numbers as scenes in a rotation. Under the preview the running order: every scene as a small
+// picture; a click plays it in the preview and opens its options on top of the settings list next to it; a
+// click on the preview opens the scene that is on screen. The list: studio-parts.js, "Settings as a list".
+// Changes save by themselves (/api/club-screen) and every TV follows within a few seconds. "Hold on all
+// TVs" keeps one scene on every TV. The event preset at the top keeps all of it together with the Studio,
+// Dashboard and Overlay (web/js/features/event-presets.js).
 
 import { api } from '../core/api.js';
 import { h } from '../core/dom.js';
 import { toast } from '../core/toast.js';
 import { icon, avatar, loadSettings as loadStudio } from './studio-core.js';
-import { lookPicker, popover, section, segmented } from './studio-parts.js';
+import { cfgGroup, cfgLine, cfgRow, fieldLine, lookPicker, pickRow, popover, screenRows, segmented, stepper, switchLine, tickerGroup, tvTop } from './studio-parts.js';
 import { presetBar } from './event-presets.js';
 
 const $ = id => document.getElementById(id);
@@ -64,11 +65,6 @@ const TICKER_ITEMS = [
   ['milestones', 'Milestones', 'check', 'Milestones just reached'],
   ['fun', 'Fun stats', 'zap', 'Who leads the fun stats']
 ];
-const SPEEDS = [{ value: 'slow', label: '›', title: 'Slow' }, { value: 'normal', label: '››', title: 'Normal' }, { value: 'fast', label: '›››', title: 'Fast' }];
-const HOLDS = [
-  { value: '', icon: 'refresh', title: 'Rotation: the TVs run by themselves' },
-  ...Object.entries(SCENE_INFO).map(([id, [name, ico]]) => ({ value: id, icon: ico, title: `Hold ${name} on every TV` }))
-];
 const INACTIVE = [0, 1, 2, 3, 4, 6, 8, 12];
 
 let S = null;               // the settings, as the server has them plus edits on their way
@@ -76,8 +72,10 @@ let pending = {};
 let saveTimer = null;
 let page = null;
 let statusTimer = null;
-let tab = 'scenes';
-let sel = 'leaders';        // the scene whose options show under the rotation
+const narrow = matchMedia('(max-width: 800px)');   // a phone: the running order is a list, options open inside it
+let sel = narrow.matches ? '' : 'leaders';        // the scene whose options show
+let feed = null;            // what the preview passed on last: settings, numbers, slides per scene
+const slidesOf = id => feed?.slides[id] ?? 1;
 let members = [];           // the club players (/api/club/members)
 let shown = null;           // who the TVs show and how many are hidden (/api/club/showcase)
 
@@ -145,14 +143,6 @@ function peekScene(scene) {
 const edit = values => { change(values); peekScene(sel); };
 
 // --- Small parts -----------------------------------------------------------------------------------
-function tile(label, key, ico, note) {
-  const on = S[key] !== false;
-  const b = h('button', { type: 'button', class: `stu-tile${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: note || label, 'data-fk': `tile-${key}` },
-    icon(ico, 22), h('span', {}, label));
-  b.addEventListener('click', () => change({ [key]: !on }));
-  return b;
-}
-
 // Pick some of a list. ordered: the picked ones carry their place (the order they show in); max: the
 // oldest pick makes room for a new one
 function picks(key, labels, { ordered = false, max = 99, notes = {} } = {}) {
@@ -170,13 +160,11 @@ function picks(key, labels, { ordered = false, max = 99, notes = {} } = {}) {
   }));
 }
 const only = (list, labels) => Object.fromEntries(list.map(k => [k, labels[k]]));
-const periods = (key, list) => segmented(list.map(v => ({ value: v, label: PERIOD[v] })), S[key], v => edit({ [key]: v }), 'Period');
-const counts = (key, list, label) => segmented(list.map(v => ({ value: String(v), label: String(v) })), String(S[key]), v => edit({ [key]: Number(v) }), label);
-const sw = (label, key) => {
-  const box = h('input', { type: 'checkbox', class: 'stu-switch', checked: S[key] !== false, 'data-fk': `sw-${key}` });
-  box.addEventListener('change', () => edit({ [key]: box.checked }));
-  return h('label', { class: 'stu-switch-row' }, box, label);
-};
+// Several of a list: the row says which, in their order
+const picksRow = (label, key, labels, opts) => cfgRow(label, key, [h('span', { class: 'cls-picked' }, (S[key] || []).filter(k => labels[k]).map(k => h('span', {}, labels[k])))], picks(key, labels, opts));
+const periods = (key, list, label = 'Period') => cfgLine(label, segmented(list.map(v => ({ value: v, label: PERIOD[v] })), S[key], v => edit({ [key]: v }), label));
+const counts = (key, list, label) => cfgLine(label, segmented(list.map(v => ({ value: String(v), label: String(v) })), String(S[key]), v => edit({ [key]: Number(v) }), label));
+const sw = (label, key, ico) => switchLine(label, key, ico, label, S[key] !== false, on => edit({ [key]: on }));
 
 // --- Who is on the TVs, as dots -------------------------------------------------------------------
 function statusChips() {
@@ -197,8 +185,8 @@ function statusChips() {
     if (root.dataset.key === key) return;
     root.dataset.key = key;
     root.replaceChildren(...chips.map(([label, ok, note]) => h('span', { class: 'stu-dot', 'data-state': ok ? 'ok' : 'wait', title: note || '' }, h('i'), label)));
-    // Who is hidden shows on the Players tab and in the spotlight's choice
-    if (tab === 'players' || (tab === 'scenes' && sel === 'spotlight')) page?.refresh();
+    // Who is hidden shows under Players and in the spotlight's choice
+    page?.refresh();
   };
   return root;
 }
@@ -225,39 +213,107 @@ function tvButton() {
 }
 
 // --- Scenes ---------------------------------------------------------------------------------------
-// The rotation as blocks: a click shows the scene in the preview and its options below, the switch
-// takes it in or out, and earlier, later, shorter, longer sit on the block while the pointer is on it
-function sceneGrid() {
-  const grid = h('div', { class: 'cls-scenes', role: 'list', 'aria-label': 'Scenes in the rotation' });
-  S.scenes.forEach((sc, i) => {
-    const [name, ico, note] = SCENE_INFO[sc.id] || [sc.id, 'star', ''];
-    const on = sc.on !== false;
-    const set = p => change({ scenes: S.scenes.map((x, j) => (j === i ? { ...x, ...p } : x)) });
-    const move = d => {
-      const list = S.scenes.slice();
-      [list[i], list[i + d]] = [list[i + d], list[i]];
-      change({ scenes: list });
-    };
-    const main = h('button', { type: 'button', class: 'cls-block-main', 'aria-pressed': String(sel === sc.id), title: note, 'data-fk': `sc-${sc.id}` },
-      icon(ico, 22), h('b', {}, name), h('span', { class: 'dsh-block-secs' }, on ? `${sc.secs}s` : 'off'));
-    main.addEventListener('click', () => { sel = sc.id; peekScene(sc.id); page.refresh(); });
-    const box = h('input', { type: 'checkbox', class: 'stu-switch cls-sw', checked: on, title: on ? 'In the rotation' : 'Skipped', 'aria-label': `${name} in the rotation`, 'data-fk': `on-${sc.id}` });
-    box.addEventListener('change', () => { if (box.checked) sel = sc.id; set({ on: box.checked }); if (box.checked) peekScene(sc.id); });
-    const btn = (ic, label, fn, disabled) => {
-      const b = h('button', { type: 'button', class: 'dsh-block-btn', title: label, 'aria-label': `${name}: ${label}`, disabled, 'data-fk': `sc-${sc.id}-${ic}` }, icon(ic, 14));
-      b.addEventListener('click', fn);
-      return b;
-    };
-    const tools = h('span', { class: 'dsh-block-tools' },
-      btn('left', 'Earlier', () => move(-1), i === 0),
-      on ? btn('minus', 'Shorter', () => set({ secs: Math.max(4, sc.secs - 2) }), sc.secs <= 4) : null,
-      on ? btn('plus', 'Longer', () => set({ secs: Math.min(60, sc.secs + 2) }), sc.secs >= 60) : null,
-      btn('right', 'Later', () => move(1), i === S.scenes.length - 1));
-    grid.append(h('div', { class: `cls-block${on ? '' : ' is-off'}${sel === sc.id ? ' is-sel' : ''}`, role: 'listitem' }, main, box, tools));
-  });
-  const total = S.scenes.filter(x => x.on !== false).reduce((a, x) => a + x.secs, 0);
-  return h('div', { class: 'dsh-rotation' }, grid,
-    h('small', { class: 'dsh-strip-total', title: 'One round of the rotation. Leaderboards, spotlights and fun stats show one slide each; a scene without numbers is skipped.' }, icon('refresh', 12), `${total} s`));
+// The running order: every scene as a small picture of what the TVs show (/club/live?still=), in the order
+// they play. A click opens the scene; on a phone its options open right under it. The pictures are drawn
+// from what the preview passes on (feed), so they ask the server for nothing.
+function runningOrder() {
+  const tiles = new Map();
+  const sum = h('span', { class: 'cls-sum' });
+  const list = h('ol', { class: 'cls-run' });
+  const slot = h('div', { class: 'cls-slot' });
+  const send = pic => feed && pic.contentWindow.postMessage(feed, location.origin);
+
+  const make = id => {
+    const [name, , note] = SCENE_INFO[id];
+    const pic = h('iframe', { src: `/club/live?preview=1&still=${id}`, loading: 'lazy', tabindex: '-1', 'aria-hidden': 'true' });
+    pic.addEventListener('load', () => send(pic));
+    const bar = h('i', { class: 'cls-bar' });
+    const secs = h('span', { class: 'cls-secs' });
+    const btn = h('button', { type: 'button', class: 'cls-scene', title: note, 'data-fk': `sc-${id}` }, h('b', {}, name), secs);
+    const el = h('li', {}, h('div', { class: 'cls-tile' }, h('span', { class: 'cls-pic' }, pic, bar), btn));
+    btn.addEventListener('click', () => {
+      const top = btn.getBoundingClientRect().top;
+      const close = narrow.matches && sel === id;
+      sel = close ? '' : id;
+      peekScene(close ? null : id);
+      page.refresh(true);
+      // The options that closed above it must not push the tapped scene away
+      if (narrow.matches) btn.closest('.main-content').scrollTop += btn.getBoundingClientRect().top - top;
+      else page.showOptions();
+    });
+    tiles.set(id, { el, pic, bar, secs, btn });
+    return tiles.get(id);
+  };
+
+  const el = h('section', { class: 'cls-order' }, h('div', { class: 'cls-order-h' }, h('h2', { class: 'stu-h' }, 'Running order'), sum), list);
+  return {
+    el,
+    slot,
+    update() {
+      const held = S.hold?.scene || '';
+      let count = 0, total = 0;
+      S.scenes.forEach((sc, i) => {
+        const t = tiles.get(sc.id) || make(sc.id);
+        // moveBefore keeps the picture loaded where the browser has it
+        const at = list.children[i] || null;
+        if (at !== t.el) list[list.moveBefore && list.isConnected && t.el.isConnected ? 'moveBefore' : 'insertBefore'](t.el, at);
+        const n = slidesOf(sc.id);
+        const on = sc.on !== false;
+        if (on && n) { count += 1; total += n * sc.secs; }
+        t.secs.textContent = held === sc.id ? 'On all TVs' : !on ? 'off' : !n ? 'Nothing to show' : n > 1 ? `${n} × ${sc.secs} s` : `${sc.secs} s`;
+        t.el.classList.toggle('is-off', !on || !n);
+        t.el.classList.toggle('is-air', held === sc.id);
+        t.el.classList.toggle('is-sel', sel === sc.id);
+        t.btn.setAttribute('aria-pressed', String(sel === sc.id));
+      });
+      sum.textContent = `${count === 1 ? '1 scene' : `${count} scenes`} · ${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')} min per round`;
+    },
+    // On a phone: the options right under their scene (none: they stand in the list)
+    open(...options) {
+      slot.replaceChildren(...options);
+      const t = tiles.get(sel);
+      if (!t || !options.length) slot.remove();
+      else if (slot.parentNode !== t.el) t.el.append(slot);
+    },
+    feed: () => tiles.forEach(t => send(t.pic)),
+    // The scene the preview is on, with a line that runs for as long as it stays
+    now(m) {
+      tiles.forEach((t, id) => {
+        t.el.classList.toggle('is-now', id === m.scene);
+        t.bar.getAnimations().forEach(a => a.cancel());
+        if (id === m.scene) t.bar.animate([{ transform: `scaleX(${m.from})` }, { transform: `scaleX(${m.to})` }], { duration: m.secs * 1000, fill: 'forwards' });
+      });
+    }
+  };
+}
+
+// What the preview passes on (web/studio/js/club.js, tellState and tellNow)
+addEventListener('message', e => {
+  if (e.origin !== location.origin || !page || e.source !== page.frame.contentWindow) return;
+  const m = e.data || {};
+  if (m.type === 'club-state') {
+    const changed = JSON.stringify(m.slides) !== JSON.stringify(feed?.slides);
+    feed = m;
+    page.run.feed();
+    if (changed) page.refresh();
+  } else if (m.type === 'club-now') {
+    page.run.now(m);
+    // Held or released on another device
+    if (m.hold !== (S.hold?.scene || '')) { S.hold = { ...S.hold, scene: m.hold }; page.refresh(); }
+  }
+});
+
+// Every TV shows this scene until the rotation goes on ('')
+async function hold(scene) {
+  try {
+    S.hold = (await api('/api/club-screen/hold', { body: { scene } })).hold;
+    peekScene(null);
+    draftChannel?.postMessage({ type: 'hold', scene });
+    toast.success(scene ? 'Every TV shows this now.' : 'The TVs run their rotation again.');
+  } catch (err) {
+    toast.error(err.message);
+  }
+  page.refresh();
 }
 
 // The club players as pictures; picked ones take turns in the spotlight (none picked: everyone)
@@ -269,7 +325,7 @@ function spotlightPeople() {
   return h('div', { class: 'cls-people' }, ...list.map(m => {
     const on = pick.includes(m.id);
     const b = h('button', { type: 'button', class: `cls-person${on ? ' is-on' : ''}${visible.has(m.id) ? '' : ' is-hidden'}`, 'aria-pressed': String(on), title: visible.has(m.id) ? m.name : `${m.name} – hidden until they play again`, 'data-fk': `sp-${m.id}` },
-      avatar(m), h('span', {}, m.name));
+      avatar(m), h('span', { translate: 'no' }, m.name));
     b.addEventListener('click', () => edit({ spotlight_players: on ? pick.filter(x => x !== m.id) : [...pick, m.id] }));
     return b;
   }), pick.length ? null : h('small', { class: 'cls-note cls-all' }, icon('users', 14), 'Everyone takes turns'));
@@ -277,59 +333,78 @@ function spotlightPeople() {
 
 const OPTIONS = {
   leaders: () => [
-    section('Leaderboards', picks('leaders_stats', only(LEADER_STATS, STATS), { ordered: true })),
-    section('Period', periods('leaders_period', ['week', 'month', 'season', 'all'])),
-    section('Rows', counts('leaders_rows', [3, 5, 8, 10], 'Rows'))
+    picksRow('Leaderboards', 'leaders_stats', only(LEADER_STATS, STATS), { ordered: true }),
+    periods('leaders_period', ['week', 'month', 'season', 'all']),
+    counts('leaders_rows', [3, 5, 8, 10], 'Rows')
   ],
   potm: () => [
-    section('Best by', segmented(POTM_STATS.map(v => ({ value: v, label: STATS[v] })), S.potm_stat, v => edit({ potm_stat: v }), 'Best by')),
-    section('Month', periods('potm_period', ['month', 'last_month']))
+    pickRow('Best by', 'potm_stat', POTM_STATS.map(v => [v, STATS[v]]), S.potm_stat, v => edit({ potm_stat: v })),
+    periods('potm_period', ['month', 'last_month'], 'Month')
   ],
   spotlight: () => [
-    section('Players', spotlightPeople()),
-    section('Per round', counts('spotlight_count', [1, 2, 3, 4, 6], 'Players per round')),
-    section('Numbers', picks('spotlight_tiles', only(TILE_STATS, STATS), { ordered: true, max: 4 })),
-    section('Period', periods('spotlight_period', ['month', 'season', 'all'])),
-    h('div', { class: 'stu-row' }, sw('Form line', 'spotlight_form'), sw('Where they hit', 'spotlight_heat'))
+    cfgRow('Players', 'spotlight', [S.spotlight_players?.length ? h('span', { class: 'cls-picked', translate: 'no' }, members.filter(m => S.spotlight_players.includes(m.id)).map(m => h('span', {}, m.name))) : 'Everyone takes turns'], spotlightPeople()),
+    counts('spotlight_count', [1, 2, 3, 4, 6], 'Per round'),
+    picksRow('Numbers', 'spotlight_tiles', only(TILE_STATS, STATS), { ordered: true, max: 4 }),
+    periods('spotlight_period', ['month', 'season', 'all']),
+    h('div', { class: 'cfg-switches' }, sw('Form line', 'spotlight_form', 'waves'), sw('Where they hit', 'spotlight_heat', 'target'))
   ],
   records: () => [
-    section('Records', picks('records_list', RECORDS, { ordered: true })),
-    section('Since', periods('records_period', ['season', 'all']))
+    picksRow('Records', 'records_list', RECORDS, { ordered: true }),
+    periods('records_period', ['season', 'all'], 'Since')
   ],
   rivalry: () => [
-    section('Pair', segmented([{ value: 'most', label: 'Most games', icon: 'swords' }, { value: 'closest', label: 'Closest', icon: 'gauge' }], S.rivalry_mode, v => edit({ rivalry_mode: v }), 'Pair')),
-    section('Period', periods('rivalry_period', ['month', 'season', 'all']))
+    pickRow('Pair', 'rivalry_mode', [['most', 'Most games', 'swords'], ['closest', 'Closest', 'gauge']], S.rivalry_mode, v => edit({ rivalry_mode: v })),
+    periods('rivalry_period', ['month', 'season', 'all'])
   ],
   fire: () => [
-    section('Cards', picks('fire_items', FIRE, { ordered: true })),
-    section('Period', periods('fire_period', ['week', 'month']))
+    picksRow('Cards', 'fire_items', FIRE, { ordered: true }),
+    periods('fire_period', ['week', 'month'])
   ],
   counters: () => [
-    section('Numbers', picks('counters_items', COUNTERS, { ordered: true, max: 6 })),
-    section('Period', periods('counters_period', ['week', 'month', 'season', 'all']))
+    picksRow('Numbers', 'counters_items', COUNTERS, { ordered: true, max: 6 }),
+    periods('counters_period', ['week', 'month', 'season', 'all'])
   ],
-  heatmap: () => [section('Period', periods('heat_period', ['week', 'month', 'season', 'all']))],
-  results: () => [section('Games', counts('results_count', [2, 4, 6, 8], 'Games'))],
-  milestones: () => [section('Milestones', picks('milestones_items', MILESTONES))],
+  heatmap: () => [periods('heat_period', ['week', 'month', 'season', 'all'])],
+  results: () => [counts('results_count', [2, 4, 6, 8], 'Games')],
+  milestones: () => [picksRow('Milestones', 'milestones_items', MILESTONES)],
   fun: () => [
-    section('Fun stats', picks('fun_items', FUN, { notes: FUN_NOTES })),
-    section('Per round', counts('fun_count', [1, 2, 3, 4, 6], 'Fun stats per round')),
-    section('Period', periods('fun_period', ['week', 'month', 'season', 'all']))
+    picksRow('Fun stats', 'fun_items', FUN, { notes: FUN_NOTES }),
+    counts('fun_count', [1, 2, 3, 4, 6], 'Per round'),
+    periods('fun_period', ['week', 'month', 'season', 'all'])
   ]
 };
 
-function scenesTab() {
-  const [name, ico] = SCENE_INFO[sel] || ['', 'star'];
-  return [
-    sceneGrid(),
-    h('div', { class: 'cls-opts', 'data-scene': sel },
-      h('div', { class: 'cls-opts-h' }, icon(ico, 18), h('b', {}, name)),
-      ...(OPTIONS[sel] ? OPTIONS[sel]() : []))
-  ];
+// The picked scene. On a phone it opens under its picture, which has the name already
+function sceneGroup() {
+  const i = S.scenes.findIndex(x => x.id === sel);
+  if (i < 0) return null;
+  const sc = S.scenes[i];
+  const [name, ico, note] = SCENE_INFO[sel];
+  const set = p => change({ scenes: S.scenes.map(x => (x === sc ? { ...x, ...p } : x)) });
+  const move = d => {
+    const scenes = S.scenes.slice();
+    [scenes[i], scenes[i + d]] = [scenes[i + d], scenes[i]];
+    change({ scenes });
+  };
+  const held = S.hold?.scene === sel;
+  const holdBtn = h('button', { type: 'button', class: 'cls-hold', 'aria-pressed': String(held), disabled: !held && !slidesOf(sel), 'data-fk': 'sc-hold' }, held ? 'Continue the rotation' : 'Hold on all TVs');
+  holdBtn.addEventListener('click', () => hold(held ? '' : sel));
+  // Why the TVs skip it: most often everyone is hidden after some weeks without a game
+  const why = slidesOf(sel) ? '' : shown?.hidden && !shown.players?.length
+    ? `The TVs skip this scene: every player is hidden after ${S.inactive_weeks} weeks without a game. Change it under Players.`
+    : 'The TVs skip this scene: there are no numbers for it in this period.';
+  return h('div', { class: 'cls-opts', 'data-scene': sel }, cfgGroup(narrow.matches ? null : name,
+    why && h('p', { class: 'cls-why' }, why),
+    switchLine('In the rotation', 'sc-on', ico, note, sc.on !== false, on => { set({ on }); if (on) peekScene(sc.id); }),
+    cfgLine('Duration', stepper('Duration', `${sc.secs} s`, 'sc-secs', ['minus', 'Shorter', sc.secs > 4 && (() => set({ secs: Math.max(4, sc.secs - 2) }))], ['plus', 'Longer', sc.secs < 60 && (() => set({ secs: Math.min(60, sc.secs + 2) }))])),
+    cfgLine('Position', stepper('Position', String(i + 1), 'sc-pos', ['left', 'Earlier', i > 0 && (() => move(-1))], ['right', 'Later', i < S.scenes.length - 1 && (() => move(1))])),
+    ...OPTIONS[sel](),
+    h('div', { class: 'cfg-line' }, holdBtn)));
 }
 
-// --- Players: who shows, as pictures --------------------------------------------------------------
-function playersTab() {
+// --- The settings of the whole page -------------------------------------------------------------------
+// Who shows, as pictures
+function playersGroup() {
   const visible = new Set((shown?.players || []).map(p => p.member));
   const ago = at => {
     if (!at) return 'never played';
@@ -338,67 +413,21 @@ function playersTab() {
   };
   const people = members.length
     ? h('div', { class: 'cls-people is-list' }, ...members.map(m => h('div', { class: `cls-person${visible.has(m.id) ? ' is-on' : ' is-hidden'}`, title: visible.has(m.id) ? 'On the TVs' : 'Hidden until they play again' },
-      avatar(m), h('span', {}, m.name), h('small', {}, ago(m.summary?.last_at)))))
+      avatar(m), h('span', { translate: 'no' }, m.name), h('small', {}, ago(m.summary?.last_at)))))
     : h('p', { class: 'cls-note' }, 'No club players yet.');
-  return [
-    section('Hide after', segmented(INACTIVE.map(w => ({ value: String(w), label: w ? `${w} wk` : 'Never', title: w ? `Hidden after ${w} weeks without a game` : 'Nobody is hidden' })), String(S.inactive_weeks), v => change({ inactive_weeks: Number(v) }), 'Hide players after weeks without a game')),
-    section('Ranked from', segmented([1, 2, 3, 5, 10].map(n => ({ value: String(n), label: n === 1 ? '1 game' : `${n} games`, title: 'Averages and rates count from this many games in the period' })), String(S.min_games), v => change({ min_games: Number(v) }), 'Games needed for averages')),
-    section('Players', people),
-    h('div', { class: 'stu-tiles' }, tile('Photos', 'photos', 'image', 'Player photos from the club players; initials when a player has none'))
-  ];
+  return cfgGroup('Players',
+    cfgRow('On the TVs', 'people', [`${members.filter(m => visible.has(m.id)).length} / ${members.length}`], people),
+    pickRow('Hide after', 'inactive', INACTIVE.map(w => [w, w ? `${w} wk` : 'Never', null, w ? `Hidden after ${w} weeks without a game` : 'Nobody is hidden']), S.inactive_weeks, v => change({ inactive_weeks: v })),
+    pickRow('Ranked from', 'min_games', [1, 2, 3, 5, 10].map(n => [n, n === 1 ? '1 game' : `${n} games`, null, 'Averages and rates count from this many games in the period']), S.min_games, v => change({ min_games: v })),
+    switchLine('Photos', 'photos', 'image', 'Player photos from the club players; initials when a player has none', S.photos !== false, on => change({ photos: on })));
 }
 
-// --- Look --------------------------------------------------------------------------------------------
-function lookTab() {
-  const size = v => {
-    const on = (S.text || 'normal') === v;
-    const b = h('button', { type: 'button', class: `stu-tile dsh-aa${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: v === 'large' ? 'Everything bigger, for TVs far away' : 'Normal text', 'data-fk': `text-${v}` },
-      h('b', { class: v === 'large' ? 'is-large' : '' }, 'Aa'), h('span', {}, v === 'large' ? 'Large' : 'Normal'));
-    b.addEventListener('click', () => change({ text: v }));
-    return b;
-  };
-  const safe = h('input', { type: 'range', min: 0, max: 5, step: 1, value: S.safe, class: 'dsh-range', 'aria-label': 'Safe-area margin' });
-  const safeVal = h('span', { class: 'dsh-val' }, `${S.safe} %`);
-  safe.addEventListener('input', () => { safeVal.textContent = `${safe.value} %`; page.safeFrame(Number(safe.value)); });
-  safe.addEventListener('change', () => change({ safe: Number(safe.value) }));
-  safe.addEventListener('pointerdown', () => page.safeFrame(Number(safe.value)));
-  const langs = [{ value: 'auto', label: 'Auto', title: 'The language of the TV\'s browser' }, { value: 'en', label: 'English' }, { value: 'de', label: 'Deutsch' }];
-  return [
-    lookPicker({ page: 'club', onPick: v => { Object.assign(S, v.club); draft(); } }),
-    section('Language', segmented(langs, S.lang || 'auto', v => change({ lang: v }), 'Language on the TVs')),
-    section('Screen', h('div', { class: 'stu-tiles' }, size('normal'), size('large'),
-      tile('Calm', 'calm', 'waves', 'Nothing blinks, drifts or turns; scenes fade instead of sliding')),
-    h('label', { class: 'dsh-safe', title: 'A margin for TVs that cut off the edges' }, icon('frame', 18), safe, safeVal))
-  ];
-}
+const screenGroup = () => cfgGroup('Screen',
+  ...screenRows(S, change, page.safeFrame, { large: 'Everything bigger, for TVs far away', calm: 'Nothing blinks, drifts or turns; scenes fade instead of sliding' }),
+  cfgLine('Language', segmented([{ value: 'auto', label: 'Auto', title: 'The language of the TV\'s browser' }, { value: 'en', label: 'English' }, { value: 'de', label: 'Deutsch' }], S.lang || 'auto', v => change({ lang: v }), 'Language on the TVs')));
 
-// --- Ticker ----------------------------------------------------------------------------------------
-function tickerTab() {
-  const off = S.ticker === false;
-  const chips = TICKER_ITEMS.map(([key, name, ico, note]) => {
-    const on = S.ticker_items?.[key] !== false;
-    const b = h('button', { type: 'button', class: `stu-btn stu-chip dsh-tchip${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: note, 'data-fk': `tk-${key}` }, icon(ico, 14), name);
-    b.addEventListener('click', () => change({ ticker_items: { ...S.ticker_items, [key]: !on } }));
-    return b;
-  });
-  const text = h('textarea', { class: 'stu-input dsh-text', rows: 3, maxlength: 300, placeholder: 'One per line\nLeague night every Friday', 'aria-label': 'Own messages, one per line' }, S.ticker_text || '');
-  text.addEventListener('input', () => change({ ticker_text: text.value }));
-  return [
-    h('div', { class: 'stu-tiles' }, tile('Ticker', 'ticker', 'ticker', 'Highlights running along the bottom of every TV')),
-    h('div', { class: `dsh-group${off ? ' is-off' : ''}` },
-      section('Speed', segmented(SPEEDS, S.ticker_speed || 'normal', v => change({ ticker_speed: v }), 'Ticker speed')),
-      section('Highlights', h('div', { class: 'stu-row' }, ...chips)),
-      section('Own messages', text))
-  ];
-}
-
-// --- Header: title, logo, clock -------------------------------------------------------------------
-function headerTab() {
-  const field = (label, key, placeholder, max) => {
-    const input = h('input', { type: 'text', class: 'stu-input', value: S[key] || '', placeholder, maxlength: max, 'aria-label': label, 'data-fk': `hd-${key}` });
-    input.addEventListener('input', () => change({ [key]: input.value }));
-    return h('label', { class: 'dsh-field' }, h('span', {}, label), input);
-  };
+// Title, logo, clock
+function headerGroup() {
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
   const upload = async f => {
     if (!f) return;
@@ -417,40 +446,34 @@ function headerTab() {
   file.addEventListener('change', () => upload(file.files[0]));
   const own = S.logo && S.logo !== 'event' ? S.logo : '';
   // The logo as three pictures: the AutoGlow mark, the Dashboard's event logo, an own one
+  const mark = () => h('span', { class: 'cls-logo-mark' }, icon('target', 26));
+  const picture = src => h('img', { src, alt: '' });
+  const eventLogo = () => picture(`/api/dashboard/logo/${encodeURIComponent(S.event_logo)}`);
+  const ownLogo = () => picture(`/api/club-screen/logo/${encodeURIComponent(own)}`);
   const choice = (key, on, body, label, title, onClick) => {
     const b = h('button', { type: 'button', class: `cls-logo${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title, 'data-fk': `logo-${key}` }, body, h('span', {}, label));
     b.addEventListener('click', onClick);
     return b;
   };
-  const ownTile = choice('own', !!own, own ? h('img', { src: `/api/club-screen/logo/${encodeURIComponent(own)}`, alt: '' }) : h('span', { class: 'cls-logo-add' }, icon('plus', 22)),
+  const ownTile = choice('own', !!own, own ? ownLogo() : h('span', { class: 'cls-logo-add' }, icon('plus', 22)),
     own ? 'Change' : 'Own logo', 'PNG, JPEG or WebP; a see-through PNG looks best. Drop it here or click.', () => file.click());
   ownTile.addEventListener('dragover', e => { e.preventDefault(); ownTile.classList.add('is-over'); });
   ownTile.addEventListener('dragleave', () => ownTile.classList.remove('is-over'));
   ownTile.addEventListener('drop', e => { e.preventDefault(); ownTile.classList.remove('is-over'); upload(e.dataTransfer.files[0]); });
-  const logos = h('div', { class: 'cls-logos' },
-    choice('none', !S.logo, h('span', { class: 'cls-logo-mark' }, icon('target', 26)), 'AutoGlow', 'The AutoGlow mark', () => change({ logo: '' })),
-    S.event_logo ? choice('event', S.logo === 'event', h('img', { src: `/api/dashboard/logo/${encodeURIComponent(S.event_logo)}`, alt: '' }), 'Event logo', 'The logo from the Dashboard', () => change({ logo: 'event' })) : null,
-    ownTile, file);
-  return [
-    field('Title', 'title', 'Club Stats', 60),
-    field('Subtitle', 'subtitle', 'Today\'s date', 80),
-    section('Logo', logos),
-    h('div', { class: 'stu-tiles' }, tile('Clock', 'clock', 'clock'))
-  ];
+  const isEvent = S.logo === 'event' && S.event_logo;
+  return cfgGroup('Header',
+    fieldLine('Title', 'title', S.title, 'Club Stats', 60, v => change({ title: v })),
+    fieldLine('Subtitle', 'subtitle', S.subtitle, 'Today\'s date', 80, v => change({ subtitle: v })),
+    cfgRow('Logo', 'logo', own ? [ownLogo(), 'Own logo'] : isEvent ? [eventLogo(), 'Event logo'] : [mark(), 'AutoGlow'], h('div', { class: 'cls-logos' },
+      choice('none', !S.logo, mark(), 'AutoGlow', 'The AutoGlow mark', () => change({ logo: '' })),
+      S.event_logo ? choice('event', S.logo === 'event', eventLogo(), 'Event logo', 'The logo from the Tournament page', () => change({ logo: 'event' })) : null,
+      ownTile, file)),
+    switchLine('Clock', 'clock', 'clock', 'Clock', S.clock !== false, on => change({ clock: on })));
 }
-
-// id, label, builder, icon, hover note
-const TABS = [
-  ['scenes', 'Scenes', scenesTab, 'layout', 'The scenes the TVs rotate and what each shows'],
-  ['players', 'Players', playersTab, 'users', 'Who shows: inactive players are hidden'],
-  ['look', 'Look', lookTab, 'palette', 'Colours, language and text size of the TVs'],
-  ['ticker', 'Ticker', tickerTab, 'ticker', 'Highlights along the bottom'],
-  ['header', 'Header', headerTab, 'edit', 'Title, logo and clock']
-];
 
 // --- The page ------------------------------------------------------------------------------------
 function build(host) {
-  const panel = h('div', { class: 'stu-panel dsh-panel cls-panel' });
+  const panel = h('div', { class: 'cfg-all' });
   const frame = h('iframe', { src: 'about:blank', title: 'Club Stats preview', tabindex: '-1' });
   const dots = statusChips();
   const bar = presetBar({
@@ -458,35 +481,6 @@ function build(host) {
     afterSwitch: async () => { draftChannel?.postMessage({ type: 'clear' }); await renderClubStats(); },
     suggestName: () => S.title || ''
   });
-  const tabs = h('div', { class: 'stu-group dsh-rail', role: 'tablist', 'aria-label': 'Club Stats' }, h('span', { class: 'stu-pill' }),
-    ...TABS.map(([id, label, , ico, note]) => {
-      const b = h('button', { type: 'button', role: 'tab', class: 'stu-stage', 'data-id': id, title: note }, icon(ico, 22), h('span', {}, label));
-      b.addEventListener('click', () => { tab = id; refresh(true); });
-      return b;
-    }));
-  const placePill = () => {
-    const btn = tabs.querySelector('.stu-stage.is-on');
-    tabs.classList.toggle('has-pill', !!btn);
-    if (!btn) return;
-    const pill = tabs.querySelector('.stu-pill');
-    pill.style.left = `${btn.offsetLeft}px`;
-    pill.style.width = `${btn.offsetWidth}px`;
-    if (tabs.scrollWidth > tabs.clientWidth) tabs.scrollTo({ left: btn.offsetLeft - tabs.clientWidth / 2 + btn.offsetWidth / 2, behavior: 'smooth' });
-  };
-  new ResizeObserver(placePill).observe(tabs);
-
-  // On all TVs now: the rotation or one held scene, as icons
-  const holdSeg = segmented(HOLDS, S.hold?.scene || '', async v => {
-    peekScene(null);
-    draftChannel?.postMessage({ type: 'hold', scene: v });
-    try {
-      S.hold = (await api('/api/club-screen/hold', { body: { scene: v } })).hold;
-      toast.success(v ? 'Every TV shows this now.' : 'The TVs run their rotation again.');
-    } catch (err) {
-      toast.error(err.message);
-    }
-  }, 'On all TVs now');
-  holdSeg.classList.add('dsh-holds');
 
   const safeEl = h('div', { class: 'dsh-safe-frame', hidden: true });
   let safeTimer = null;
@@ -497,36 +491,53 @@ function build(host) {
     safeTimer = setTimeout(() => { safeEl.hidden = true; }, SAFE_FRAME_MS);
   };
 
+  const run = runningOrder();
+  // Red under the preview for as long as the TVs hold a scene
+  const heldName = h('b', {});
+  const release = h('button', { type: 'button', class: 'stu-btn' }, 'Continue the rotation');
+  release.addEventListener('click', () => hold(''));
+  const heldEl = h('div', { class: 'cls-held', role: 'status', hidden: true }, icon('tv', 18), heldName, release);
+
+  // fresh: another scene or other settings; a field being typed in is kept otherwise
   const refresh = (fresh = false) => {
-    tabs.querySelectorAll('.stu-stage').forEach(b => { const on = b.dataset.id === tab; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); });
-    placePill();
+    if (!sel && !narrow.matches) sel = 'leaders';
+    run.update();
+    heldEl.hidden = !S.hold?.scene;
+    if (S.hold?.scene) heldName.textContent = `On all TVs: ${SCENE_INFO[S.hold.scene][0]}`;
     const focused = document.activeElement;
-    const typing = panel.contains(focused) && focused.matches('input[type=text], input[type=number], textarea');
-    if (typing && !fresh) return;
-    const fk = panel.contains(focused) ? focused.dataset?.fk : null;
-    panel.classList.toggle('is-quiet', !fresh);
-    panel.replaceChildren(...TABS.find(t => t[0] === tab)[2]().filter(Boolean));
-    if (fk) panel.querySelector(`[data-fk="${fk}"]`)?.focus();
+    if (!fresh && panel.contains(focused) && focused.matches('input[type=text], textarea')) return;
+    const fk = host.contains(focused) ? focused.dataset?.fk : null;
+    const scene = sceneGroup();
+    const inside = narrow.matches && scene;
+    run.open(...(inside ? [scene] : []));
+    panel.replaceChildren(...[inside ? null : scene, playersGroup(), screenGroup(),
+      cfgGroup('Look', lookPicker({ page: 'club', onPick: v => { Object.assign(S, v.club); draft(); } })),
+      tickerGroup(S, change, TICKER_ITEMS, 'One per line\nLeague night every Friday'), headerGroup()].filter(Boolean));
+    if (fk) host.querySelector(`[data-fk="${fk}"]`)?.focus({ preventScroll: true });
   };
+  // A scene picked while the list is scrolled down: its options are at the top
+  const showOptions = () => { if (panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ behavior: 'smooth' }); };
+  narrow.addEventListener('change', () => S && refresh(true));
 
   host.replaceChildren(
-    h('div', { class: 'stu-top' }, bar, dots, h('span', { class: 'stu-spacer' }), saveMark(), tvButton()),
-    tabs,
+    tvTop('Club Stats', bar, saveMark(), tvButton()),
     h('div', { class: 'stu-body' },
       h('div', { class: 'stu-left' },
         h('div', { class: 'stu-screen' }, frame, safeEl),
-        h('div', { class: 'dsh-now' }, h('span', { class: 'stu-h', title: 'Holds one scene on every TV until it is set back to the rotation' }, 'On all TVs now'), holdSeg)),
+        heldEl,
+        run.el,
+        dots),
       panel));
-  return { frame, dots, bar, refresh, safeFrame };
+  return { frame, dots, bar, refresh, safeFrame, run, showOptions };
 }
 
 // A click on the preview: the scene on screen, opened here
 draftChannel?.addEventListener('message', e => {
   const m = e.data || {};
   if (m.type !== 'edit' || !page || !SCENE_INFO[m.scene]) return;
-  tab = 'scenes';
   sel = m.scene;
   page.refresh(true);
+  if (!narrow.matches) page.showOptions();
 });
 
 async function renderClubStats() {

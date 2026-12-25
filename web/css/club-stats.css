@@ -1,7 +1,7 @@
 /**
  * AutoGlow 2 - Club Stats page: the club's numbers on the TVs (web/js/features/club-stats.js). Buttons,
- * switches, tiles, the preset bar and the preview come from web/css/studio.css, the tabs, rotation tools
- * and ticker chips from web/css/dashboard.css; the TV page itself is web/studio/club.css.
+ * switches, tiles, the tabs, the preset bar and the preview come from web/css/studio.css, the ticker chips
+ * from web/css/dashboard.css; the TV page itself is web/studio/club.css.
  */
 
 .clubstats-page {
@@ -9,30 +9,61 @@
   --st-fast: .16s;
   --st-base: .28s;
   --st-line: var(--border-subtle);
-  max-width: 1400px;
 }
 .clubstats-page [hidden] { display: none !important; }
 
-/* The rotation: a block per scene; the picked one carries a ring, a skipped one is striped */
-.cls-scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
-.cls-block { position: relative; display: flex; border-radius: 10px; background: var(--accent-dim); border: 1px solid var(--accent-primary); transition: background var(--st-fast), box-shadow var(--st-fast); }
-.cls-block.is-off { background: repeating-linear-gradient(135deg, var(--bg-card) 0 6px, var(--bg-input) 6px 12px); border-color: var(--st-line); }
-.cls-block.is-sel { box-shadow: 0 0 0 2px var(--accent-bright); }
-.cls-block-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 6px 9px; border: 0; background: none; color: var(--accent-bright); font: inherit; cursor: pointer; border-radius: 10px; }
-.cls-block-main b { max-width: 100%; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cls-block.is-off .cls-block-main { color: var(--text-muted); }
-.cls-block-main:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
-.cls-sw.stu-switch { position: absolute; top: 5px; right: 5px; transform: scale(.72); transform-origin: top right; }
+/* The running order under the preview: a small TV picture per scene, a list on a phone. Chalk = picked, dimmed = skipped, red = held on every TV; the thin line is where the preview is */
+.cls-order-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.cls-sum, .cls-secs { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.cls-sum { font-size: 13px; }
+.cls-run { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.cls-run > li { display: flex; flex-direction: column; min-width: 0; }
+.cls-tile { position: relative; flex: 1; display: flex; flex-direction: column; gap: 7px; padding: 5px 5px 8px; border-radius: 8px; background: var(--bg-card); transition: background var(--st-fast); }
+.cls-tile:hover { background: var(--bg-card-hover); }
+.cls-pic { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 4px; background: var(--bg-well); }
+/* Drawn four times as large and made smaller: the letters keep their shape */
+.cls-pic iframe { position: absolute; top: 0; left: 0; width: 400%; height: 400%; border: 0; transform: scale(.25); transform-origin: 0 0; pointer-events: none; }
+.cls-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent-primary); transform: scaleX(0); transform-origin: left; }
+.cls-scene { flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 4px; padding: 0 3px; border: 0; background: none; color: var(--text-primary); font: inherit; font-size: 13px; line-height: 1.25; text-align: left; cursor: pointer; }
+.cls-scene::after { content: ''; position: absolute; inset: 0; border-radius: 8px; }
+.cls-scene:focus-visible { outline: none; }
+.cls-scene:focus-visible::after { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.cls-scene b { font-weight: 600; overflow-wrap: anywhere; }
+.cls-secs { font-size: 12px; }
+.is-off .cls-pic iframe { opacity: .25; }
+.is-off .cls-scene { color: var(--text-muted); }
+.is-off .cls-secs { color: var(--text-muted); }
+.is-sel .cls-tile { background: var(--accent-primary); }
+.is-sel .cls-scene, .is-sel .cls-secs { color: var(--accent-ink); }
+.is-air .cls-secs { padding: 1px 6px; border-radius: 3px; background: var(--on-air); color: var(--accent-ink); font-weight: 600; }
+.is-air .cls-bar { background: var(--on-air); }
+/* Held on every TV: said in red under the preview, with the way back */
+.cls-held { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 8px 8px 14px; border-radius: 8px; background: var(--on-air); color: var(--accent-ink); }
+.cls-held .stu-btn { margin-left: auto; border-color: transparent; }
+
+@media (min-width: 1025px) and (max-width: 1279px) { .cls-run { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 800px) {
+  .cls-run { grid-template-columns: minmax(0, 1fr); }
+  .cls-tile { flex-direction: row; align-items: center; gap: 12px; padding: 6px 12px 6px 6px; }
+  .cls-pic { flex: none; width: 96px; }
+  .cls-scene { flex-direction: row; align-items: center; min-height: 44px; font-size: 16px; }
+  .cls-secs { flex: none; font-size: 14px; }
+  .cls-slot { margin-top: 6px; }
+}
 
 /* The picked scene's options */
-.cls-opts { display: flex; flex-direction: column; gap: 16px; padding: 14px; border: 1px solid var(--st-line); border-radius: 12px; background: var(--bg-card); animation: cls-in var(--st-base) var(--st-ease); }
-.cls-opts-h { display: flex; align-items: center; gap: 8px; color: var(--accent-bright); font-size: 14px; }
-@keyframes cls-in { from { opacity: 0; transform: translateY(6px); } }
-.dsh-panel.is-quiet .cls-opts { animation: none; }
-.cls-opts .stu-section { margin: 0; }
-.cls-opts .stu-seg { flex-wrap: wrap; }
+.cls-why { margin: 0; padding: 10px 14px; box-shadow: inset 3px 0 var(--status-warning); color: var(--text-primary); font-size: 13px; line-height: 1.45; }
+.cls-hold { flex: 1; min-height: 40px; margin: 4px 0; border: 2px solid var(--on-air); border-radius: 8px; background: none; color: var(--text-primary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.cls-hold[aria-pressed="true"] { background: var(--on-air); color: var(--accent-ink); }
+.cls-hold:disabled { opacity: .45; cursor: default; }
+.cls-hold:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+/* What is picked, in order */
+.cls-picked { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cls-picked > * + *::before { content: ' · '; color: var(--text-muted); }
+.cls-slot .cfg-list { background: var(--bg-card); }
+.cls-slot .cfg-body { background: var(--bg-panel); }
 .cls-chips { flex-wrap: wrap; gap: 6px; }
-.cls-nr { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-right: 2px; border-radius: 8px; background: var(--accent-primary); color: #fff; font-size: 10px; font-weight: 700; }
+.cls-nr { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-right: 2px; border-radius: 8px; background: var(--accent-primary); color: var(--accent-ink); font-size: 10px; font-weight: 700; }
 
 /* Players as pictures: picked or on the TVs in colour, hidden ones faded */
 .cls-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
@@ -56,7 +87,8 @@ button.cls-person:hover { transform: translateY(-1px); }
 .cls-logo:hover { transform: translateY(-1px); color: var(--text-secondary); }
 .cls-logo.is-on, .cls-logo.is-over { border-color: var(--accent-primary); background: var(--accent-dim); color: var(--accent-bright); }
 .cls-logo img, .cls-logo-mark, .cls-logo-add { width: 52px; height: 52px; border-radius: 8px; object-fit: contain; }
-.cls-logo-mark { display: grid; place-items: center; background: var(--accent-primary); color: #fff; clip-path: polygon(0 0, 100% 0, 80% 100%, 0 100%); }
+.cls-logo-mark { display: grid; place-items: center; background: var(--accent-primary); color: var(--accent-ink); clip-path: polygon(0 0, 100% 0, 80% 100%, 0 100%); }
+.cfg-now > img, .cfg-now > .cls-logo-mark { width: 28px; height: 28px; border-radius: 4px; object-fit: contain; }
 .cls-logo-add { display: grid; place-items: center; border: 1px dashed var(--st-line); background: var(--bg-input); }
 
 @media (prefers-reduced-motion: reduce) {

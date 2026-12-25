@@ -7,10 +7,10 @@
 //                  see it, and whether the drawn video eases off for dart detection (src/studio_guard.rs)
 
 import { api } from '../core/api.js';
-import { h } from '../core/dom.js';
+import { h, num } from '../core/dom.js';
 import { toast } from '../core/toast.js';
 import { icon } from './studio-core.js';
-import { infoTip, section, segmented } from './studio-parts.js';
+import { cfgGroup, cfgRow, infoTip, segmented } from './studio-parts.js';
 
 const LIST_MS = 3000;
 const PC_MS = 10000;
@@ -34,6 +34,16 @@ export function stopScreens() {
   alive = false;
   timers.forEach(clearInterval);
   timers = [];
+}
+
+// The open screens, one per device (its newest page); live: how many still report
+export async function outputsNow() {
+  const r = await api('/api/studio/outputs');
+  // The page this PC draws as video is not a screen of its own
+  const byDevice = new Map();
+  for (const o of (r.outputs || []).filter(o => !o.render).sort((a, b) => b.seconds_ago - a.seconds_ago)) byDevice.set(o.device || o.page, o);
+  const screens = [...byDevice.values()].sort((a, b) => (a.client || '').localeCompare(b.client || ''));
+  return { screens, live: screens.filter(o => o.seconds_ago <= GONE_S).length, switching: r.switching || [] };
 }
 
 const every = (fn, ms) => { fn(); timers.push(setInterval(() => { if (alive && !document.hidden) fn(); }, ms)); };
@@ -103,7 +113,7 @@ const modeLabel = o => (o.mode === 'video' ? `Video · ${VIA[o.via] || ''}` : o.
 
 function numbers(o) {
   const c = (o.cameras || [])[0] || {};
-  if (o.mode === 'video') return [c.size, c.fps != null ? `${c.fps} fps` : null, c.kbps != null ? `${(c.kbps / 1000).toFixed(1)} Mbit/s` : null].filter(Boolean).join(' · ');
+  if (o.mode === 'video') return [c.size, c.fps != null ? `${c.fps} fps` : null, c.kbps != null ? `${num(c.kbps / 1000, 1)} Mbit/s` : null].filter(Boolean).join(' · ');
   return [o.screen ? o.screen.split('@')[0] : null, o.page_fps != null ? `${o.page_fps} fps` : null].filter(Boolean).join(' · ');
 }
 
@@ -146,14 +156,9 @@ function screensNow() {
   };
   const load = async () => {
     try {
-      const r = await api('/api/studio/outputs');
-      // The page this PC draws as video is not a screen of its own
-      const outs = (r.outputs || []).filter(o => !o.render);
-      // One row per screen: its newest page
-      const byDevice = new Map();
-      for (const o of outs.sort((a, b) => b.seconds_ago - a.seconds_ago)) byDevice.set(o.device || o.page, o);
-      last = [...byDevice.values()].sort((a, b) => (a.client || '').localeCompare(b.client || ''));
-      const pending = new Map((r.switching || []).map(s => [s.device, s.mode]));
+      const now = await outputsNow();
+      last = now.screens;
+      const pending = new Map(now.switching.map(s => [s.device, s.mode]));
       const k = JSON.stringify([last.map(o => [o.device, o.mode, o.via, numbers(o), healthOf(o)]), [...pending]]);
       if (k === key) return;
       key = k;
@@ -161,7 +166,7 @@ function screensNow() {
     } catch { /* AutoGlow restarting */ }
   };
   every(load, LIST_MS);
-  return section('Screens now', list, h('div', { class: 'stu-row' }, copy));
+  return cfgGroup('Screens now', list, h('div', { class: 'cfg-line' }, copy));
 }
 
 // --- Open on a TV: address and QR code -----------------------------------------------------------------
@@ -172,7 +177,7 @@ function openOnTv() {
     qr.innerHTML = r.svg;
     box.replaceChildren(qr, h('div', { class: 'scr-open-text' }, address(r.url), portHint(r.url)));
   }).catch(e => box.replaceChildren(h('span', { class: 'scr-why' }, e.message)));
-  return section('Open on a TV', box);
+  return cfgGroup('Open on a TV', box);
 }
 
 // Without port 80 the address has :8080: the installer gives AutoGlow port 80
@@ -212,7 +217,7 @@ function playOnTv() {
     search.classList.remove('is-busy');
   };
   search.addEventListener('click', run);
-  return section('Play on a TV without its browser', h('div', { class: 'stu-row' }, search,
+  return cfgGroup('Play on a TV without its browser', h('div', { class: 'cfg-line' }, search,
     infoTip(h('p', {}, 'Most smart TVs since about 2010 play videos sent from the network (DLNA). The TV needs to be on. VLC and other players open this address:'), address(tsUrl))), list);
 }
 
@@ -244,8 +249,7 @@ function pcScreens() {
   };
   load();
   timers.push(setInterval(() => { if (alive && !document.hidden) load(); }, PC_MS));
-  return section("This PC's screens", h('div', { class: 'stu-row' }, list,
-    infoTip(h('p', {}, 'A TV on this PC\'s HDMI port always works: no TV browser, no network. Click a screen to show the Studio on it full screen; it comes back after a restart.'))), why);
+  return cfgGroup(["This PC's screens", infoTip(h('p', {}, 'A TV on this PC\'s HDMI port always works: no TV browser, no network. Click a screen to show the Studio on it full screen; it comes back after a restart.'))], list, why);
 }
 
 // --- This PC: network and dart detection -----------------------------------------------------------------
@@ -299,7 +303,7 @@ function thisPc() {
         h('div', { class: 'scr-ctl' }, infoTip(h('p', {}, 'While this PC draws the Studio video, Autodarts must keep its frame rate. When it falls behind, the video switches to the light page, then to a smaller picture; a calm minute later it comes back.')))));
   };
   every(load, PC_MS);
-  return section('This PC', net, guard);
+  return cfgGroup('This PC', net, guard);
 }
 
 // --- Which TVs work --------------------------------------------------------------------------------------
@@ -311,13 +315,11 @@ function whichTvs() {
     ['TV without a usable browser', 'Play on TV (DLNA), or HDMI from this PC'],
     ['The one that always works', 'An HDMI cable from this PC']
   ];
-  return h('details', { class: 'stu-fold' },
-    h('summary', {}, icon('tv', 12), 'Which screens work (expected)'),
-    h('div', { class: 'stu-fold-body' }, h('table', { class: 'scr-table' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b))))));
+  return cfgGroup(null, cfgRow('Which screens work', 'scr-which', ['Expected'], h('table', { class: 'scr-table' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', {}, b))))));
 }
 
 export function screensPanel() {
   stopScreens();
   alive = true;
-  return h('div', { class: 'scr-panel' }, openOnTv(), screensNow(), playOnTv(), pcScreens(), thisPc(), whichTvs());
+  return h('div', { class: 'scr-panel' }, h('div', { class: 'cfg-all' }, openOnTv(), screensNow(), playOnTv()), h('div', { class: 'cfg-all' }, pcScreens(), thisPc(), whichTvs()));
 }

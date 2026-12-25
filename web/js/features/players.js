@@ -5,7 +5,7 @@
 
 import { api } from '../core/api.js';
 import { choiceDialog, confirmDialog } from '../core/dialog.js';
-import { esc, h } from '../core/dom.js';
+import { esc, h, num } from '../core/dom.js';
 import { toast } from '../core/toast.js';
 import * as core from './studio-core.js';
 import { avatar, deletePlayer, icon, imageUrl, loadSettings, PROFILE, savePlayer } from './studio-core.js';
@@ -21,7 +21,7 @@ let sums = {};                                  // member id → summary stats
 let seq = 0;                                    // drops answers of views the user already left
 
 const PERIODS = [['all', 'All time'], ['season', 'This year'], ['month', 'This month']];
-const fmt = (v, d = 1) => (typeof v === 'number' && v > 0 ? v.toFixed(d) : '–');
+const fmt = (v, d = 1) => (typeof v === 'number' && v > 0 ? num(v, d) : '–');
 const int = v => (typeof v === 'number' && v > 0 ? String(v) : '–');
 const when = s => (s ? new Date(s * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
@@ -166,8 +166,8 @@ function card(p, i) {
   const s = sums[p.id];
   const b = h('button', { type: 'button', class: 'pl-card', style: `animation-delay:${Math.min(i, 20) * 25}ms`, title: club.can_edit ? 'Open, or drop a picture here' : 'Open' },
     avatar(p),
-    h('span', { class: 'pl-card-name' }, p.name),
-    h('span', { class: 'pl-card-nick' }, p.nickname ? `“${p.nickname}”` : ' '),
+    h('span', { class: 'pl-card-name', translate: 'no' }, p.name),
+    h('span', { class: 'pl-card-nick', translate: 'no' }, p.nickname ? `“${p.nickname}”` : ' '),
     h('span', { class: 'pl-card-stats' }, s?.games ? [h('b', {}, fmt(s.average)), ' avg · ', `${s.games} game${s.games === 1 ? '' : 's'}`] : 'No games yet'),
     h('span', { class: 'pl-chips' }, ...matchedNames(p).map(n => h('span', { class: 'pl-chip' }, n))));
   b.addEventListener('click', () => open(p.id));
@@ -242,7 +242,7 @@ function results(list, q) {
     const rows = list.map(p => {
       const s = sums[p.id];
       const tr = h('tr', { tabindex: '0', title: 'Open' },
-        h('td', {}, h('span', { class: 'pl-trow-who' }, avatar(p), h('span', {}, h('b', {}, p.name), p.nickname ? h('small', {}, `“${p.nickname}”`) : null))),
+        h('td', {}, h('span', { class: 'pl-trow-who' }, avatar(p), h('span', { translate: 'no' }, h('b', {}, p.name), p.nickname ? h('small', {}, `“${p.nickname}”`) : null))),
         h('td', { class: 'is-num' }, fmt(s?.average)), h('td', { class: 'is-num' }, fmt(s?.first9)), h('td', { class: 'is-num' }, int(s?.games)),
         h('td', { class: 'is-num' }, s?.games ? `${Math.round(s.win_pct)}%` : '–'), h('td', { class: 'is-num' }, s?.legs ? `${s.legs_won}–${s.legs_lost}` : '–'), h('td', { class: 'is-num' }, int(s?.t180)), h('td', { class: 'is-num' }, int(s?.best_checkout)), h('td', { class: 'is-num' }, int(s?.rating)),
         h('td', { class: 'is-num' }, s?.last_at ? when(s.last_at) : '–'));
@@ -297,7 +297,7 @@ function statsBlock(st, c) {
       tile('Legs', String(t.legs || 0), t.legs ? `${t.legs_won} won · ${t.legs_lost} lost · ${Math.round(t.leg_pct)}%` : ''), ratingTile(c))));
   const h2h = st.head_to_head.length
     ? h('table', { class: 'pl-table' }, h('thead', {}, h('tr', {}, ['Opponent', 'Games', 'Won', 'Lost', 'Legs', ''].map(x => h('th', {}, x)))),
-      h('tbody', {}, st.head_to_head.slice(0, 12).map(o => h('tr', {}, h('td', {}, o.name), h('td', {}, o.games), h('td', {}, o.wins), h('td', {}, o.losses),
+      h('tbody', {}, st.head_to_head.slice(0, 12).map(o => h('tr', {}, h('td', { translate: 'no' }, o.name), h('td', {}, o.games), h('td', {}, o.wins), h('td', {}, o.losses),
         h('td', { title: 'Legs won–lost against them' }, o.legs_won || o.legs_lost ? `${o.legs_won}–${o.legs_lost}` : '–'),
         h('td', {}, h('span', { class: 'pl-bar' }, h('i', { style: `width:${Math.round((o.wins / o.games) * 100)}%` })))))))
     : muted('Nobody played yet.');
@@ -374,7 +374,7 @@ function memberView(p) {
   return h('div', {}, back(),
     h('div', { class: 'pl-panel pl-profile' },
       avatar(p, 'pl-big'),
-      h('div', { class: 'pl-who' }, h('h2', {}, p.name), p.nickname ? h('div', { class: 'pl-nick' }, `“${p.nickname}”`) : null, names),
+      h('div', { class: 'pl-who' }, h('h2', { translate: 'no' }, p.name), p.nickname ? h('div', { class: 'pl-nick', translate: 'no' }, `“${p.nickname}”`) : null, names),
       h('div', { class: 'pl-actions' }, ...actions)),
     h('div', { class: 'pl-bar-row is-split' }, segmented(MEMBER_TABS, view.mtab, k => { view.mtab = k; view.game = null; render(); }, 'pl-mtabs'), segmented(PERIODS, view.period, k => { view.period = k; render(); })),
     statsBox,
@@ -386,11 +386,11 @@ function memberView(p) {
 
 // --- Leaderboards ---------------------------------------------------------------------------------------------
 const BOARDS = [
-  ['average', 'Average', v => v.toFixed(2)], ['first9', 'First 9 average', v => v.toFixed(2)], ['checkout_pct', 'Checkout %', v => `${v.toFixed(1)}%`],
-  ['win_pct', 'Win %', v => `${v.toFixed(0)}%`], ['t180', '180s', String], ['best_checkout', 'Best checkout', String],
+  ['average', 'Average', v => num(v, 2)], ['first9', 'First 9 average', v => num(v, 2)], ['checkout_pct', 'Checkout %', v => `${num(v, 1)}%`],
+  ['win_pct', 'Win %', v => `${num(v, 0)}%`], ['t180', '180s', String], ['best_checkout', 'Best checkout', String],
   ['best_leg', 'Best leg', v => `${v} darts`], ['games', 'Most games', String],
-  ['rating', 'Club rating', v => v.toFixed(0)], ['spread', 'Tightest group', v => `${v.toFixed(1)} mm`],
-  ['treble_pct', 'Treble %', v => `${v.toFixed(1)}%`], ['double_pct', 'At a double %', v => `${v.toFixed(1)}%`]
+  ['rating', 'Club rating', v => num(v, 0)], ['spread', 'Tightest group', v => `${num(v, 1)} mm`],
+  ['treble_pct', 'Treble %', v => `${num(v, 1)}%`], ['double_pct', 'At a double %', v => `${num(v, 1)}%`]
 ];
 
 function leaderboardsView() {
@@ -402,7 +402,7 @@ function leaderboardsView() {
     box.replaceChildren(...BOARDS.map(([k, title, f]) => panel(title,
       lb[k]?.length ? h('ol', { class: 'pl-rank' }, lb[k].map((r, i) => h('li', { class: i === 0 ? 'is-top' : '', onclick: () => open(r.member) },
         h('span', { class: 'pl-pos' }, i + 1), byId[r.member] ? avatar(byId[r.member]) : null,
-        h('span', { class: 'pl-rname' }, r.name || '?', h('small', {}, `${r.games} game${r.games === 1 ? '' : 's'}`)), h('b', {}, f(r.value)))))
+        h('span', { class: 'pl-rname' }, h('span', { translate: 'no' }, r.name || '?'), h('small', {}, `${r.games} game${r.games === 1 ? '' : 's'}`)), h('b', {}, f(r.value)))))
         : muted(['average', 'first9', 'checkout_pct', 'win_pct'].includes(k) ? `Needs ${lb.min_games} games per member.`
           : ['spread', 'treble_pct', 'double_pct'].includes(k) ? 'Needs games with dart detail (v0.47.0 on).' : k === 'rating' ? 'Needs 5 games per member.' : 'No games yet.'))));
   }).catch(err => { if (mine === seq) box.replaceChildren(h('p', { class: 'pl-note is-warn' }, icon('info', 16), err.message)); });
@@ -419,7 +419,7 @@ function unassignedView() {
     if (mine !== seq) return;
     const members = [...roster()].sort((a, b) => a.name.localeCompare(b.name));
     const rows = r.names.map(n => {
-      const pick = h('select', { 'aria-label': `Member for ${n.name}` }, h('option', { value: '' }, 'Give to member…'), members.map(m => h('option', { value: m.id }, m.name)));
+      const pick = h('select', { 'aria-label': `Member for ${n.name}` }, h('option', { value: '' }, 'Give to member…'), members.map(m => h('option', { value: m.id, translate: 'no' }, m.name)));
       pick.addEventListener('change', async () => {
         if (!pick.value) return;
         await post('assign', { name: n.name, member: pick.value, remember: true });
@@ -428,7 +428,7 @@ function unassignedView() {
       });
       return h('div', { class: 'pl-un' },
         h('span', { class: 'stu-avatar' }, n.name.slice(0, 2)),
-        h('div', { class: 'pl-un-who' }, h('b', {}, n.name), h('small', {}, `${n.games} game${n.games === 1 ? '' : 's'} · last on ${n.board || 'a board'}, ${when(n.last_at)}`)),
+        h('div', { class: 'pl-un-who' }, h('b', { translate: 'no' }, n.name), h('small', {}, `${n.games} game${n.games === 1 ? '' : 's'} · last on ${n.board || 'a board'}, ${when(n.last_at)}`)),
         h('div', { class: 'pl-un-act' }, pick,
           h('button', { type: 'button', class: 'stu-btn', onclick: () => { view.tab = 'members'; view.prefill = n.name; open(null, true); } }, icon('plus', 16), 'New member'),
           h('button', { type: 'button', class: 'stu-btn', title: 'A guest: hide this name', onclick: async () => { await post('ignore', { name: n.name, ignore: true }); render(); } }, 'Not a member')));
@@ -445,7 +445,7 @@ function unassignedView() {
 function offerBanner() {
   const o = club.offer;
   if (!o || club.role !== 'alone') return null;
-  return h('div', { class: 'pl-offer' }, icon('info', 18), h('span', {}, h('b', {}, o.name), ' is the club host on this network. Sync with it to share members and stats?'),
+  return h('div', { class: 'pl-offer' }, icon('info', 18), h('span', {}, h('b', { translate: 'no' }, o.name), ' is the club host on this network. Sync with it to share members and stats?'),
     h('button', { type: 'button', class: 'stu-btn is-primary', onclick: async () => {
       if (!await confirmDialog({ title: `Sync with ${o.name}?`, body: 'This PC’s members are replaced by the club host’s. Games already recorded here are sent there.', confirmLabel: 'Sync' })) return;
       if (await post('role', { role: 'board', address: o.address, club_name: o.name, club_node: o.node })) { toast.success(`Syncing with ${o.name}.`); renderPlayers(); }

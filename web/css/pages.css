@@ -129,7 +129,8 @@ input.ui-input:focus {
 .page-title {
   margin: 0;
   color: var(--text-primary);
-  font: 600 var(--fs-xl) var(--font-ui);
+  font: var(--font-title);
+  font-stretch: 108%;
 }
 
 .page-lead {
@@ -227,7 +228,7 @@ input.ui-input:focus {
  * Setup › Autodarts: 3-step checklist (web/js/autodarts.js)
  * ----------------------------------------------------------------------------- */
 .ad-page {
-  max-width: 820px;
+  max-width: var(--form-max);
 }
 
 .ad-page.active {
@@ -269,7 +270,7 @@ input.ui-input:focus {
 .ad-step[data-state="done"] .ad-step-mark {
   border-color: var(--status-success);
   background: var(--status-success);
-  color: #0b1416;
+  color: var(--accent-ink);
   font-size: 0;
 }
 
@@ -376,12 +377,8 @@ input.ui-input:focus {
 /* -----------------------------------------------------------------------------
  * Setup › Controllers: list
  * ----------------------------------------------------------------------------- */
-.ctl-page {
-  max-width: 1600px;
-}
-
 .ctl-list-view {
-  max-width: 1080px;
+  max-width: var(--form-max);
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -765,7 +762,7 @@ input.led-summary-seg-name:focus {
  * The controller on the left, one wire per GPIO pin, each strip with its zones sized by LED count.
  * ----------------------------------------------------------------------------- */
 .wz {
-  --wz-wire: var(--border-strong, #3a3d47);
+  --wz-wire: #7f898b;
   display: grid;
   grid-template-columns: 136px minmax(0, 1fr);
 }
@@ -1657,7 +1654,7 @@ input.led-summary-seg-name:focus {
   padding: 4px 12px;
   border-radius: 999px;
   background: var(--accent-dim);
-  color: #5eead4;
+  color: var(--text-primary);
   font-size: var(--fs-xs);
 }
 
@@ -2463,7 +2460,7 @@ input.ui-input.sf-name-input {
 
 .sf-cut-remove:hover {
   background: var(--status-danger);
-  color: #fff;
+  color: var(--accent-ink);
 }
 
 .sf-zone-labels {
@@ -2509,7 +2506,7 @@ input.ui-input.sf-name-input {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: rgba(20, 184, 166, 0.15);
+  background: rgba(var(--accent-rgb), 0.15);
   color: var(--accent-bright);
 }
 
@@ -2583,7 +2580,7 @@ input.ui-input.sf-name-input {
 }
 
 .sf-done-zone[data-whole="true"] .sf-done-leds {
-  border-color: #3a3d47;
+  border-color: var(--border-subtle);
   background: var(--bg-workspace);
 }
 
@@ -2690,7 +2687,7 @@ input.ui-input.sf-name-input {
 .settings-savebar.dirty .settings-savebar-note { color: var(--status-warning); }
 .settings-savebar .btn-ide:disabled { opacity: 0.45; cursor: default; }
 #matrixSaveBtn:disabled, #btnSaveFlow:disabled { opacity: 0.45; cursor: default; box-shadow: none; }
-#btnRemovePin[aria-pressed="true"] { background: var(--status-danger); color: #fff; }
+#btnRemovePin[aria-pressed="true"] { background: var(--status-danger); color: var(--accent-ink); }
 
 /* Event Matrix page: legacy notice */
 

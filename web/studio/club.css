@@ -57,6 +57,10 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 .av.lg { --av: 18rem; }
 .av.xl { --av: 30rem; }
 
+/* A small still picture for the Club Stats page's running order (club.js, ?still=) */
+.still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }
+.still .ft { display: none; }
+
 /* --- Header ------------------------------------------------------------------------------------- */
 .hd { position: absolute; top: 0; left: 0; right: 0; height: 11rem; display: flex; align-items: center; gap: 3.2rem; padding-right: 5.6rem; z-index: 3; }
 .hd-logo { align-self: stretch; width: 17rem; padding-right: 3rem; display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--on-accent); clip-path: polygon(0 0, 100% 0, 76% 100%, 0 100%); font-size: 6.4rem; }
@@ -201,11 +205,13 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 .rcs.n1 { grid-template-columns: minmax(0, 70rem); justify-content: center; }
 .rcs.n2, .rcs.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rc { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4rem; padding: 2.4rem; text-align: center; min-width: 0; overflow: hidden; }
-.rc-ic { width: 9rem; height: 9rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(255, 197, 49, .14); color: var(--gold); font-size: 5rem; }
+.rc-ic { flex: none; width: 9rem; height: 9rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(255, 197, 49, .14); color: var(--gold); font-size: 5rem; }
 .rc-l { font: 700 2.6rem var(--fl); letter-spacing: .12em; color: var(--muted); }
 .rc-v { display: flex; align-items: baseline; justify-content: center; font: 800 16rem/.9 var(--fd); color: var(--gold); }
 .rcs.n4 .rc-v, .rcs.n5 .rc-v, .rcs.n6 .rc-v { font-size: 10rem; }
 .rcs.n4 .rc-ic, .rcs.n5 .rc-ic, .rcs.n6 .rc-ic { width: 7rem; height: 7rem; font-size: 3.8rem; }
+.rcs.n5 .rc { padding: 1.6rem 2.4rem; gap: .8rem; }
+.rcs.n5 .rc-ic { width: 5.4rem; height: 5.4rem; font-size: 3rem; }
 .rc-who { display: flex; align-items: center; gap: 1.4rem; max-width: 100%; font: 800 4.2rem var(--fc); }
 .rc-who .av { --av: 6rem; }
 .rc-who b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

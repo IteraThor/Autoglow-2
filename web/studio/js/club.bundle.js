@@ -823,6 +823,7 @@
   var sc = $("sc");
   var query = new URLSearchParams(location.search);
   var preview = query.has("preview");
+  var still = query.get("still") || "";
   var fromTournament = query.get("from") === "tournament";
   var follow = query.get("follow") || "";
   var FOLLOW_MS = 1e3;
@@ -934,6 +935,7 @@
     fit();
     if (before === JSON.stringify(cfg) && !langChanged) return;
     header();
+    if (still) return;
     if (dataQuery() !== lastQuery) loadDataSoon();
     else if (ctx.data) refresh(true);
     if ((langChanged || oldTheme !== cfg.theme) && ticker) ticker.relayout();
@@ -1011,8 +1013,10 @@
       ctx.data = d;
       lastQuery = q;
       $("offline").hidden = true;
-      if (first) next();
-      else refresh(q !== lastShownQuery);
+      if (first) {
+        tellState();
+        next();
+      } else refresh(q !== lastShownQuery);
       lastShownQuery = q;
     } catch (err) {
       $("offline").hidden = false;
@@ -1097,6 +1101,7 @@
     next();
   }
   function refresh(settingsChanged) {
+    tellState();
     if (settingsChanged) {
       const fresh = buildRound();
       const at = cur ? fresh.findIndex((s) => s.key === cur.key) : -1;
@@ -1128,6 +1133,7 @@
     cur = sl;
     dots();
     progress(sl);
+    tellNow();
     if (sc.dataset.key === key) {
       patch(sc, html);
       settle();
@@ -1246,6 +1252,40 @@
     ticker.update(items, cfg);
     $("stage").classList.toggle("with-tk", items.length > 0);
   }
+  var tell = (m) => {
+    if (preview && !still && parent !== window) parent.postMessage(m, location.origin);
+  };
+  function tellNow() {
+    const own = cur ? round.filter((s) => s.id === cur.id) : [];
+    const i = own.indexOf(cur);
+    tell({ type: "club-now", scene: cur ? cur.id : "", from: i / own.length, to: (i + 1) / own.length, secs: cur ? cur.secs : 0, hold: savedHold });
+  }
+  function tellState() {
+    if (!preview || still) return;
+    const at = [spotPos, funPos];
+    const slides = {};
+    cfg.scenes.forEach((s) => {
+      slides[s.id] = sceneSlides(s.id, s.secs).length;
+    });
+    [spotPos, funPos] = at;
+    tell({ type: "club-state", cfg: Object.assign({}, cfg), data: ctx.data, roster: ctx.roster, slides });
+  }
+  function startStill() {
+    document.documentElement.classList.add("still");
+    addEventListener("message", (e) => {
+      const m = e.data || {};
+      if (e.origin !== location.origin || m.type !== "club-state") return;
+      saved = Object.assign({}, m.cfg, { clock: false });
+      ctx.data = m.data;
+      ctx.roster = m.roster;
+      resolveCfg();
+      header();
+      spotPos = funPos = 0;
+      cur = sceneSlides(still, 1)[0] || null;
+      patch(sc, cur ? cur.html() : empty());
+      settle();
+    });
+  }
   async function checkTournament() {
     try {
       const r = await fetch("/api/tournament/local", { cache: "no-store" });
@@ -1291,9 +1331,9 @@
     });
   });
   setTimeout(() => $("hint").classList.add("gone"), 4e3);
-  setInterval(header, 1e4);
+  if (!still) setInterval(header, 1e4);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => ticker.relayout());
-  if (preview && "BroadcastChannel" in window) {
+  if (preview && !still && "BroadcastChannel" in window) {
     const ch = new BroadcastChannel("autoglow-clubstats-draft");
     ch.onmessage = (e) => {
       const m = e.data || {};
@@ -1321,7 +1361,8 @@
       resolveCfg();
     };
   }
-  Promise.all([loadSettings(), loadRoster()]).then(() => {
+  if (still) startStill();
+  else Promise.all([loadSettings(), loadRoster()]).then(() => {
     header();
     loadData();
   });

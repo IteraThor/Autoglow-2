@@ -32,6 +32,9 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+// 76.50 in English, 76,50 in German
+export const num = (v, d) => v.toLocaleString(document.documentElement.lang, { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+
 // Mark an input invalid and show the message right under it
 export function showFieldError(input, message) {
   if (!input) return;

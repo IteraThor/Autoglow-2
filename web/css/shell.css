@@ -1,7 +1,6 @@
 /**
  * AutoGlow 2 - App Shell
- * Header (brand, mode switch, status lights), navigation rail, sub-tabs and the "Not playing" banner.
- * Drawn at true size; the page content below still uses the legacy zoom (see tokens.css).
+ * Black header, the menu (a bar at the bottom of a phone) and the tabs of the current page.
  */
 
 .app-shell {
@@ -16,15 +15,14 @@
  * ----------------------------------------------------------------------------- */
 .app-header {
   flex-shrink: 0;
-  height: 56px;
+  height: 44px;
   display: grid;
   /* Equal side columns keep the readiness line centered on the window */
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: var(--space-4);
-  padding: 0 var(--space-4);
-  background: var(--bg-sidebar);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 var(--space-5);
+  background: var(--bg-well);
 }
 
 .brand {
@@ -33,7 +31,8 @@
   align-items: center;
   gap: var(--space-2);
   color: var(--text-primary);
-  font: 600 var(--fs-lg) var(--font-ui);
+  font: 700 var(--fs-lg) var(--font-ui);
+  font-stretch: 112%;
   text-decoration: none;
 }
 
@@ -201,7 +200,7 @@
 
 .mode-option[aria-pressed="true"] {
   background: var(--accent-primary);
-  color: #0b1416;
+  color: var(--accent-ink);
   font-weight: 600;
 }
 
@@ -248,52 +247,58 @@
 
 .app-rail {
   flex-shrink: 0;
-  width: 76px;
+  width: 200px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-3) 0;
+  gap: 2px;
+  padding: 20px var(--space-3);
+  overflow-y: auto;
   background: var(--bg-sidebar);
-  border-right: 1px solid var(--border-subtle);
 }
 
 .rail-item {
-  width: 64px;
+  flex: none;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--space-1);
-  padding: 10px 0;
+  gap: var(--space-3);
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border: 0;
   border-radius: var(--radius-md);
+  background: none;
   color: var(--text-muted);
-  font: 500 var(--fs-xs) var(--font-ui);
+  font: 400 15px var(--font-ui);
   text-decoration: none;
+  cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-/* Rail groups: light pages, the separate Studio broadcast, app settings at the bottom */
-.rail-group-label {
-  width: 64px;
-  padding: var(--space-1) 0 2px;
-  color: var(--text-muted);
-  font: 600 9px var(--font-ui);
-  letter-spacing: 0.08em;
-  text-align: center;
-  text-transform: uppercase;
-  opacity: 0.7;
+.rail-item[hidden] {
+  display: none;
 }
 
-/* Settings sits on its own at the bottom of the rail */
-.rail-item-end {
-  margin-top: auto;
+.rail-item svg {
+  flex: none;
 }
 
-.rail-divider {
-  width: 44px;
-  height: 1px;
-  margin: var(--space-2) 0 var(--space-1);
-  background: var(--border-subtle);
+/* Setup and Settings: the end of the menu here, behind More on a phone */
+.rail-more {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: auto;
+  height: auto;
+  margin: auto 0 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
+  color: inherit;
+}
+
+.rail-more-btn {
+  display: none;
 }
 
 .rail-item:hover {
@@ -301,9 +306,14 @@
   background: var(--bg-card);
 }
 
+.rail-item[aria-current] {
+  color: var(--text-primary);
+}
+
 .rail-item[aria-current="page"] {
-  color: var(--accent-primary);
-  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent-ink);
+  background: var(--accent-primary);
+  font-weight: 600;
 }
 
 .rail-item:focus-visible,
@@ -314,35 +324,43 @@
 }
 
 /* -----------------------------------------------------------------------------
- * Sub-tabs and "Not playing" banner
+ * Tabs of the current page
  * ----------------------------------------------------------------------------- */
-.view-bar {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  padding: var(--space-3) 38px 0;
-  background: var(--bg-workspace);
+/* The pages under TVs line up with the labels above them */
+.rail-sub {
+  min-height: 34px;
+  padding-left: 44px;
+  font-size: var(--fs-md);
 }
 
-.view-bar[hidden] {
+.view-bar {
+  padding: 20px 32px 0;
+}
+
+/* The TV pages are in the menu; only a phone shows them as tabs */
+.view-bar[hidden],
+.view-bar.is-group {
   display: none;
 }
 
 .view-tabs {
-  display: flex;
-  gap: var(--space-1);
-  border-bottom: 1px solid var(--border-subtle);
+  display: inline-flex;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-input);
 }
 
 .view-tab {
+  flex: 1;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  margin-bottom: -1px;
-  padding: 10px var(--space-4);
-  border-bottom: 2px solid transparent;
-  color: var(--text-secondary);
-  font: 500 var(--fs-md) var(--font-ui);
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 var(--space-4);
+  border-radius: 5px;
+  color: var(--text-muted);
+  font: 400 var(--fs-md) var(--font-ui);
   text-decoration: none;
 }
 
@@ -351,14 +369,15 @@
 }
 
 .view-tab[aria-current="page"] {
-  color: var(--text-primary);
-  border-bottom-color: var(--accent-primary);
+  background: var(--accent-primary);
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 
 .playing-badge {
   padding: 1px var(--space-2);
   border-radius: 999px;
-  background: rgba(16, 185, 129, 0.14);
+  background: color-mix(in srgb, var(--status-success) 14%, transparent);
   color: var(--status-success);
   font: 600 11px var(--font-ui);
 }
@@ -383,14 +402,13 @@
 }
 
 /* -----------------------------------------------------------------------------
- * Narrow screens
+ * Phones and upright tablets: the menu is a bar at the bottom
  * ----------------------------------------------------------------------------- */
-@media (max-width: 680px) {
+@media (max-width: 800px) {
   .app-header {
     grid-template-columns: auto 1fr;
-    height: auto;
-    row-gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
+    height: 36px;
+    padding: 0 var(--space-4);
   }
 
   .header-ready {
@@ -403,15 +421,6 @@
     display: none;
   }
 
-  .mode-switch {
-    align-self: stretch;
-  }
-
-  .mode-option {
-    flex: 1;
-    justify-content: center;
-  }
-
   .app-body {
     flex-direction: column-reverse;
   }
@@ -419,35 +428,67 @@
   .app-rail {
     width: 100%;
     flex-direction: row;
-    justify-content: space-around;
-    padding: var(--space-1);
-    border-right: 0;
-    border-top: 1px solid var(--border-subtle);
+    gap: 0;
+    padding: 6px var(--space-2) calc(6px + env(safe-area-inset-bottom));
+    background: var(--bg-input);
   }
 
-  .rail-group-label {
+  .app-rail > .rail-item {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-height: 52px;
+    padding: 0;
+    font-size: var(--fs-sm);
+    font-stretch: 86%;
+  }
+
+  .app-rail > .rail-sub {
     display: none;
   }
 
-  .rail-divider {
-    width: 1px;
-    height: auto;
-    align-self: stretch;
-    margin: var(--space-1) 0;
+  .app-rail > .rail-item[aria-current] {
+    color: var(--accent-ink);
+    background: var(--accent-primary);
+    font-weight: 600;
   }
 
-  .rail-item {
-    flex: 1;
-    width: auto;
-    padding: 6px 0;
+  .app-rail > .rail-more-btn {
+    display: flex;
   }
 
-  .rail-item-end {
-    margin-top: 0;
+  .rail-more {
+    position: fixed;
+    inset: auto var(--space-2) calc(72px + env(safe-area-inset-bottom)) auto;
+    min-width: 200px;
+    padding: var(--space-2);
+    border-radius: var(--radius-lg);
+    background: var(--bg-input);
+    box-shadow: var(--shadow-pop);
   }
 
-  .view-bar {
-    padding: var(--space-2) var(--space-4) 0;
+  .rail-more:not(:popover-open) {
+    display: none;
+  }
+
+  .rail-more .rail-item {
+    min-height: 48px;
+  }
+
+  .view-bar:not([hidden]) {
+    display: block;
+    padding: var(--space-3) var(--space-4) 0;
+  }
+
+  .view-tabs {
+    display: flex;
+  }
+
+  .view-tab {
+    min-height: 38px;
+    padding: 0 var(--space-1);
   }
 }
 

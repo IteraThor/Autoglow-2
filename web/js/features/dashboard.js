@@ -1,6 +1,6 @@
-// AutoGlow 2 - Dashboard page: what the Local Tournament TVs show (/tournament/live). The screen
-// (layout, the scenes it rotates, what stays on screen), the look, the ticker and the event's name and
-// logo. Pictures instead of notes: hovering a choice shows it in the preview, a click keeps it.
+// AutoGlow 2 - Dashboard page: what the Local Tournament TVs show (/tournament/live). Under the preview
+// what the TVs show (the scenes they rotate, what stays on screen), next to it one list of how it looks,
+// each row with what is set now (studio-parts.js, "Settings as a list").
 // Changes save by themselves (/api/dashboard) and every TV follows within a few seconds. "On all TVs
 // now" holds one scene on every TV until it is set back to the rotation. The event preset at the top
 // keeps all of it, with the Studio's look and texts, per event (web/js/features/event-presets.js).
@@ -9,14 +9,14 @@ import { api } from '../core/api.js';
 import { h } from '../core/dom.js';
 import { toast } from '../core/toast.js';
 import { icon, loadSettings as loadStudio } from './studio-core.js';
-import { lookPicker, popover, section, segmented } from './studio-parts.js';
+import { cfgGroup, cfgLine, fieldLine, lookPicker, pickRow, popover, screenRows, segmented, stepper, switchLine, tickerGroup, tvTop } from './studio-parts.js';
 import { presetBar } from './event-presets.js';
 
 const $ = id => document.getElementById(id);
 const SAVE_DELAY_MS = 700;
 const STATUS_MS = 3000;
 const SAFE_FRAME_MS = 1500;
-const SCENE_PEEK_MS = 6000;  // a scene switched on in the rotation shows in the preview this long
+const SCENE_PEEK_MS = 6000;  // a scene picked in the rotation shows in the preview this long
 const draftChannel = 'BroadcastChannel' in window ? new BroadcastChannel('autoglow-dashboard-draft') : null;
 
 // id: [name, icon, what it shows]
@@ -54,7 +54,6 @@ const TICKER_ITEMS = [
   ['upsets', 'Upsets', 'zap', 'A low seed beating a high one; matches that went to the last leg'],
   ['next', 'Up next', 'next', 'The next three matches']
 ];
-const SPEEDS = [{ value: 'slow', label: '›', title: 'Slow' }, { value: 'normal', label: '››', title: 'Normal' }, { value: 'fast', label: '›››', title: 'Fast' }];
 // "On all TVs now": the rotation or one scene held on every TV
 // Idle mode: minutes without an open tournament before the TVs show Club Stats (0 = never)
 const IDLE_MINUTES = [0, 1, 2, 5, 10, 15, 30];
@@ -69,7 +68,6 @@ let pending = {};
 let saveTimer = null;
 let page = null;
 let statusTimer = null;
-let tab = 'screen';
 // The demo switch: the preview shows a made-up tournament, so a change can be judged with none running
 const DEMO_FORMATS = [{ value: 'single_ko', label: 'Single KO' }, { value: 'double_ko', label: 'Double KO' }, { value: 'groups', label: 'Groups' }, { value: 'league', label: 'League' }, { value: 'swiss', label: 'Swiss' }];
 const DEMO_STATES = [{ value: 'running', label: 'Running' }, { value: 'finished', label: 'Finished' }];
@@ -147,15 +145,6 @@ function peekScene(scene) {
 }
 
 // --- Small parts -----------------------------------------------------------------------------------
-// An on/off setting as a picture tile
-function tile(label, key, ico, note, layoutChange = false) {
-  const on = S[key] !== false;
-  const b = h('button', { type: 'button', class: `stu-tile${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: note || label, 'data-fk': `tile-${key}` },
-    icon(ico, 22), h('span', {}, label));
-  b.addEventListener('click', () => change({ [key]: !on }, layoutChange));
-  return b;
-}
-
 function thumb(t) {
   const [template, ...cells] = t;
   return h('span', { class: 'dsh-thumb', style: `grid-template:${template}`, 'aria-hidden': 'true' },
@@ -212,12 +201,11 @@ function tvButton() {
   return btn;
 }
 
-// --- Tabs -------------------------------------------------------------------------------------------
-// The rotation as a strip: each scene as wide as its seconds; a click skips it, or puts it back and
-// shows it in the preview
-function rotationStrip() {
-  const strip = h('div', { class: 'dsh-strip', role: 'list', 'aria-label': 'Scenes in the rotation' });
-  S.scenes.forEach((sc, i) => {
+// --- Under the preview: what the TVs show ------------------------------------------------------------
+// The scenes in the order they play. A name shows its scene in the preview
+function rotationGroup() {
+  const total = S.scenes.filter(x => x.on !== false).reduce((a, x) => a + x.secs, 0);
+  const rows = S.scenes.map((sc, i) => {
     const [name, ico, note] = SCENE_INFO[sc.id];
     const on = sc.on !== false;
     const set = patch => change({ scenes: S.scenes.map((x, j) => (j === i ? { ...x, ...patch } : x)) }, true);
@@ -226,98 +214,38 @@ function rotationStrip() {
       [list[i], list[i + d]] = [list[i + d], list[i]];
       change({ scenes: list }, true);
     };
-    const main = h('button', { type: 'button', class: 'dsh-block-main', 'aria-pressed': String(on), title: `${note}\n${on ? 'Click to skip it' : 'Click to show it'}`, 'data-fk': `sc-${sc.id}` },
-      icon(ico, 20), h('b', {}, name), h('span', { class: 'dsh-block-secs' }, on ? `${sc.secs}s` : 'off'));
-    main.addEventListener('click', () => { set({ on: !on }); if (!on) peekScene(sc.id); });
-    const btn = (ic, label, fn, disabled) => {
-      const b = h('button', { type: 'button', class: 'dsh-block-btn', title: label, 'aria-label': `${name}: ${label}`, disabled, 'data-fk': `sc-${sc.id}-${ic}` }, icon(ic, 14));
-      b.addEventListener('click', fn);
-      return b;
-    };
-    const tools = h('span', { class: 'dsh-block-tools' },
-      btn('left', 'Earlier', () => move(-1), i === 0),
-      on ? btn('minus', 'Shorter', () => set({ secs: Math.max(4, sc.secs - 2) }), sc.secs <= 4) : null,
-      on ? btn('plus', 'Longer', () => set({ secs: Math.min(60, sc.secs + 2) }), sc.secs >= 60) : null,
-      btn('right', 'Later', () => move(1), i === S.scenes.length - 1));
-    strip.append(h('div', { class: `dsh-block${on ? '' : ' is-off'}`, role: 'listitem', style: `flex-grow:${on ? sc.secs : 5}` }, main, tools));
+    return switchLine(name, `sc-${sc.id}`, ico, note, on, v => { set({ on: v }); if (v) peekScene(sc.id); }, {
+      onName: () => peekScene(sc.id),
+      extra: [
+        on ? stepper(`${name}: Duration`, `${sc.secs} s`, `sc-${sc.id}`,
+          ['minus', 'Shorter', sc.secs > 4 && (() => set({ secs: Math.max(4, sc.secs - 2) }))], ['plus', 'Longer', sc.secs < 60 && (() => set({ secs: Math.min(60, sc.secs + 2) }))]) : h('span', { class: 'dsh-skipped' }, 'Skipped'),
+        stepper(`${name}: Position`, null, `sc-${sc.id}`, ['up', 'Earlier', i > 0 && (() => move(-1))], ['chevron', 'Later', i < S.scenes.length - 1 && (() => move(1))])]
+    });
   });
-  const total = S.scenes.filter(x => x.on !== false).reduce((a, x) => a + x.secs, 0);
-  return h('div', { class: 'dsh-rotation' }, strip,
-    h('small', { class: 'dsh-strip-total', title: 'One round of the rotation. A scene the tournament does not have is skipped, like tables in a knockout.' }, icon('refresh', 12), `${total} s`));
+  return cfgGroup(['Rotation', h('small', { title: 'One round of the rotation. A scene the tournament does not have is skipped, like tables in a knockout.' }, `${total} s per round`)],
+    h('div', { class: 'dsh-rotation' }, ...rows));
 }
 
-function screenTab() {
-  const cards = LAYOUTS.map(p => {
-    const on = S.preset === p.id;
-    const b = h('button', { type: 'button', class: `dsh-preset${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: p.note, 'data-fk': `lay-${p.id}` }, thumb(p.thumb), h('b', {}, p.name));
-    b.addEventListener('click', () => change({ preset: p.id, ...structuredClone(p.set) }));
-    return b;
-  });
-  if (S.preset === 'custom') {
-    cards.push(h('div', { class: 'dsh-preset is-on is-custom', title: 'Your own mix. Pick a picture to start again from it.' },
-      thumb(['1fr 1fr / 1fr 1fr 1fr', '', '', '', '', '', '']), h('b', {}, 'Custom')));
-  }
-  return [
-    section('Layout', h('div', { class: 'dsh-presets' }, ...cards)),
-    section('Rotation', rotationStrip()),
-    section('Always on screen', h('div', { class: 'stu-tiles' },
-      tile('Boards', 'boards', 'target', 'Boards with live scores', true),
-      tile('Up next', 'upnext', 'next', 'The next matches', true),
-      tile('Clock', 'clock', 'clock'),
-      tile('Photos', 'photos', 'image', 'Player photos from the club players; initials when a player has none'))),
-    section('Club Stats when idle', h('div', { class: 'stu-row dsh-idle', title: 'With no tournament open for this long, the TVs show Club Stats and come back when one opens' },
-      icon('bars', 18),
-      segmented(IDLE_MINUTES.map(m => ({ value: String(m), label: m ? `${m} min` : 'Off' })), String(S.idle_minutes || 0), v => change({ idle_minutes: Number(v) }), 'Club Stats when idle')))
-  ];
+// An on/off setting
+const onOff = (label, key, ico, note, layoutChange = false) => switchLine(label, key, ico, note, S[key] !== false, on => change({ [key]: on }, layoutChange));
+
+const alwaysGroup = () => cfgGroup('Always on screen', h('div', { class: 'cfg-switches' },
+  onOff('Boards', 'boards', 'target', 'Boards with live scores', true),
+  onOff('Up next', 'upnext', 'next', 'The next matches', true),
+  onOff('Clock', 'clock', 'clock', 'Clock'),
+  onOff('Photos', 'photos', 'image', 'Player photos from the club players; initials when a player has none')));
+
+// --- Next to it: how it looks -------------------------------------------------------------------------
+function screenGroup() {
+  const layouts = LAYOUTS.map(p => [p.id, p.name, thumb(p.thumb), p.note]);
+  if (S.preset === 'custom') layouts.push(['custom', 'Custom', thumb(['1fr 1fr / 1fr 1fr 1fr', '', '', '', '', '', '']), 'Your own mix. Pick a picture to start again from it.']);
+  return cfgGroup('Screen',
+    pickRow('Layout', 'layout', layouts, S.preset, id => { const p = LAYOUTS.find(x => x.id === id); if (p) change({ preset: id, ...structuredClone(p.set) }); }),
+    ...screenRows(S, change, page.safeFrame, { large: 'Everything 15 % bigger; the bracket and tables in more pages', calm: 'Nothing blinks or drifts; scenes fade instead of sliding' }),
+    pickRow('Club Stats when idle', 'idle', IDLE_MINUTES.map(m => [m, m ? `${m} min` : 'Off', null, 'With no tournament open for this long, the TVs show Club Stats and come back when one opens']), S.idle_minutes || 0, m => change({ idle_minutes: m })));
 }
 
-function lookTab() {
-  const size = v => {
-    const on = (S.text || 'normal') === v;
-    const b = h('button', { type: 'button', class: `stu-tile dsh-aa${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: v === 'large' ? 'Everything 15 % bigger; the bracket and tables in more pages' : 'Normal text', 'data-fk': `text-${v}` },
-      h('b', { class: v === 'large' ? 'is-large' : '' }, 'Aa'), h('span', {}, v === 'large' ? 'Large' : 'Normal'));
-    b.addEventListener('click', () => change({ text: v }));
-    return b;
-  };
-  const safe = h('input', { type: 'range', min: 0, max: 5, step: 1, value: S.safe, class: 'dsh-range', 'aria-label': 'Safe-area margin' });
-  const safeVal = h('span', { class: 'dsh-val' }, `${S.safe} %`);
-  safe.addEventListener('input', () => { safeVal.textContent = `${safe.value} %`; page.safeFrame(Number(safe.value)); });
-  safe.addEventListener('change', () => change({ safe: Number(safe.value) }));
-  safe.addEventListener('pointerdown', () => page.safeFrame(Number(safe.value)));
-  return [
-    // The look: the same on Studio, Dashboard and Overlay, or the TVs' own
-    lookPicker({ page: 'dashboard', onPick: v => { Object.assign(S, v.dashboard); draft(); } }),
-    section('Screen', h('div', { class: 'stu-tiles' }, size('normal'), size('large'),
-      tile('Calm', 'calm', 'waves', 'Nothing blinks or drifts; scenes fade instead of sliding')),
-    h('label', { class: 'dsh-safe', title: 'A margin for TVs that cut off the edges' }, icon('frame', 18), safe, safeVal))
-  ];
-}
-
-function tickerTab() {
-  const off = S.ticker === false;
-  const chips = TICKER_ITEMS.map(([key, name, ico, note]) => {
-    const on = S.ticker_items?.[key] !== false;
-    const b = h('button', { type: 'button', class: `stu-btn stu-chip dsh-tchip${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: note, 'data-fk': `tk-${key}` }, icon(ico, 14), name);
-    b.addEventListener('click', () => change({ ticker_items: { ...S.ticker_items, [key]: !on } }));
-    return b;
-  });
-  const text = h('textarea', { class: 'stu-input dsh-text', rows: 3, maxlength: 300, placeholder: 'One per line\nBar open until 2 am', 'aria-label': 'Own messages, one per line' }, S.ticker_text || '');
-  text.addEventListener('input', () => change({ ticker_text: text.value }));
-  return [
-    h('div', { class: 'stu-tiles' }, tile('Ticker', 'ticker', 'ticker', 'Highlights running along the bottom of every TV')),
-    h('div', { class: `dsh-group${off ? ' is-off' : ''}` },
-      section('Speed', segmented(SPEEDS, S.ticker_speed || 'normal', v => change({ ticker_speed: v }), 'Ticker speed')),
-      section('Highlights', h('div', { class: 'stu-row' }, ...chips)),
-      section('Own messages', text))
-  ];
-}
-
-function eventTab() {
-  const field = (label, key, placeholder, max) => {
-    const input = h('input', { type: 'text', class: 'stu-input', value: S[key] || '', placeholder, maxlength: max, 'aria-label': label, 'data-fk': `ev-${key}` });
-    input.addEventListener('input', () => change({ [key]: input.value }));
-    return h('label', { class: 'dsh-field' }, h('span', {}, label), input);
-  };
+function eventGroup() {
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
   const upload = async f => {
     if (!f) return;
@@ -345,48 +273,23 @@ function eventTab() {
   drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('is-over'); upload(e.dataTransfer.files[0]); });
   const remove = h('button', { type: 'button', class: 'stu-btn stu-iconbtn', title: 'Remove the logo', 'aria-label': 'Remove the logo' }, icon('trash', 14));
   remove.addEventListener('click', () => { change({ logo: '' }); page.bar.refresh(); });
-  return [
-    field('Title', 'title', 'The tournament\'s name', 60),
-    field('Subtitle', 'subtitle', 'e.g. Club championship 2026', 80),
-    section('Logo', h('div', { class: 'dsh-logo-row' }, drop, S.logo ? remove : null))
-  ];
+  return cfgGroup('Event',
+    fieldLine('Title', 'title', S.title, 'The tournament\'s name', 60, v => change({ title: v })),
+    fieldLine('Subtitle', 'subtitle', S.subtitle, 'e.g. Club championship 2026', 80, v => change({ subtitle: v })),
+    cfgLine('Logo', drop, S.logo ? remove : null));
 }
-
-// id, label, builder, icon, hover note
-const TABS = [
-  ['screen', 'Screen', screenTab, 'layout', 'Layout, the scenes it rotates, what stays on screen'],
-  ['look', 'Look', lookTab, 'palette', 'Colours and text size of the TVs'],
-  ['ticker', 'Ticker', tickerTab, 'ticker', 'Highlights along the bottom'],
-  ['event', 'Event', eventTab, 'trophy', 'Name and logo']
-];
 
 // --- The page ------------------------------------------------------------------------------------
 function build(host) {
-  const panel = h('div', { class: 'stu-panel dsh-panel' });
-  const frame = h('iframe', { src: 'about:blank', title: 'Dashboard preview', tabindex: '-1' });
+  const panel = h('div', { class: 'cfg-all' });
+  const below = h('div', { class: 'cfg-all' });
+  const frame = h('iframe', { src: 'about:blank', title: 'Tournament preview', tabindex: '-1' });
   const dots = statusChips();
   const bar = presetBar({
     beforeSwitch: flush,
     afterSwitch: async () => { draftChannel?.postMessage({ type: 'clear' }); await renderDashboard(); },
     suggestName: () => S.title || ''
   });
-  const tabs = h('div', { class: 'stu-group dsh-rail', role: 'tablist', 'aria-label': 'Dashboard' }, h('span', { class: 'stu-pill' }),
-    ...TABS.map(([id, label, , ico, note]) => {
-      const b = h('button', { type: 'button', role: 'tab', class: 'stu-stage', 'data-id': id, title: note }, icon(ico, 22), h('span', {}, label));
-      b.addEventListener('click', () => { tab = id; refresh(true); });
-      return b;
-    }));
-  const placePill = () => {
-    const btn = tabs.querySelector('.stu-stage.is-on');
-    tabs.classList.toggle('has-pill', !!btn);
-    if (!btn) return;
-    const pill = tabs.querySelector('.stu-pill');
-    pill.style.left = `${btn.offsetLeft}px`;
-    pill.style.width = `${btn.offsetWidth}px`;
-    // On a narrow screen the tabs scroll sideways: keep the chosen one in view
-    if (tabs.scrollWidth > tabs.clientWidth) tabs.scrollTo({ left: btn.offsetLeft - tabs.clientWidth / 2 + btn.offsetWidth / 2, behavior: 'smooth' });
-  };
-  new ResizeObserver(placePill).observe(tabs);
 
   // On all TVs now: the rotation or one held scene, as icons
   const holdSeg = segmented(HOLDS, S.hold?.scene || '', async v => {
@@ -429,27 +332,28 @@ function build(host) {
   });
   demoRefresh();
 
-  // fresh: a new tab (animated in); otherwise the tab is rebuilt quietly after a change
+  // fresh: other settings from the server; a field being typed in is kept otherwise
   const refresh = (fresh = false) => {
-    tabs.querySelectorAll('.stu-stage').forEach(b => { const on = b.dataset.id === tab; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); });
-    placePill();
     const focused = document.activeElement;
-    const typing = panel.contains(focused) && focused.matches('input[type=text], input[type=number], textarea');
-    if (typing && !fresh) return;    // keep the field being typed in
-    const fk = panel.contains(focused) ? focused.dataset?.fk : null;
-    panel.classList.toggle('is-quiet', !fresh);
-    panel.replaceChildren(...TABS.find(t => t[0] === tab)[2]().filter(Boolean));
+    if (!fresh && panel.contains(focused) && focused.matches('input[type=text], textarea')) return;
+    const fk = host.contains(focused) ? focused.dataset?.fk : null;
+    below.replaceChildren(rotationGroup(), alwaysGroup());
+    panel.replaceChildren(screenGroup(),
+      // The look: the same on Studio, Dashboard and Overlay, or the TVs' own
+      cfgGroup('Look', lookPicker({ page: 'dashboard', onPick: v => { Object.assign(S, v.dashboard); draft(); } })),
+      tickerGroup(S, change, TICKER_ITEMS, 'One per line\nBar open until 2 am'), eventGroup());
     // The rebuilt control keeps the keyboard focus
-    if (fk) panel.querySelector(`[data-fk="${fk}"]`)?.focus();
+    if (fk) host.querySelector(`[data-fk="${fk}"]`)?.focus({ preventScroll: true });
   };
 
   host.replaceChildren(
-    h('div', { class: 'stu-top' }, bar, dots, h('span', { class: 'stu-spacer' }), saveMark(), tvButton()),
-    tabs,
+    tvTop('Tournament', bar, saveMark(), tvButton()),
     h('div', { class: 'stu-body' },
       h('div', { class: 'stu-left' },
         h('div', { class: 'stu-screen' }, frame, safeEl, demoBtn),
-        h('div', { class: 'dsh-now' }, h('span', { class: 'stu-h', title: 'Holds one scene on every TV until it is set back to the rotation' }, 'On all TVs now'), holdSeg)),
+        h('div', { class: 'dsh-now' }, h('span', { class: 'stu-h', title: 'Holds one scene on every TV until it is set back to the rotation' }, 'On all TVs now'), holdSeg),
+        below,
+        dots),
       panel));
   return { frame, dots, bar, refresh, demoRefresh, safeFrame };
 }
@@ -467,7 +371,7 @@ async function renderDashboard() {
     clearInterval(statusTimer);
     statusTimer = setInterval(page.dots.refresh, STATUS_MS);
   } catch (err) {
-    toast.error(`Could not load the Dashboard: ${err.message}`);
+    toast.error(`Could not load the Tournament page: ${err.message}`);
   }
 }
 

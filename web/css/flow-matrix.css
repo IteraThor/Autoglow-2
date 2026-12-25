@@ -7,7 +7,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 1680px;
 }
 
 .fm-page:empty {
@@ -102,11 +101,7 @@
   color: var(--text-secondary);
 }
 
-/* The Lighting page starts higher up and keeps its parts closer together */
-.tab-container:has(.fm-page) {
-  padding-block: var(--space-3);
-}
-
+/* The Lights page keeps its parts closer together */
 .fm-page {
   gap: var(--space-2);
 }
@@ -492,6 +487,10 @@
   background: var(--accent-dim);
 }
 
+.fm-effect.is-on .fm-effect-job {
+  color: var(--text-secondary);
+}
+
 .fm-effect-name {
   font-size: var(--fs-sm);
   font-weight: 600;
@@ -546,7 +545,7 @@
 }
 
 .fm-seg-btn.is-on {
-  background: var(--accent-dim);
+  background: var(--bg-chosen);
   color: var(--accent-bright);
   font-weight: 600;
 }
@@ -841,7 +840,7 @@ input.ui-input.fm-player-name {
 
 .fc-frame {
   position: absolute;
-  border: 1px solid #2c2e36;
+  border: 1px solid var(--border-subtle);
   border-radius: 14px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0.008));
 }
@@ -855,7 +854,7 @@ input.ui-input.fm-player-name {
 
 .fc-wire {
   fill: none;
-  stroke: #3b3e49;
+  stroke: #7f898b;
   stroke-width: 1.6;
   stroke-linecap: round;
   transition: stroke 0.15s;
@@ -867,17 +866,17 @@ input.ui-input.fm-player-name {
 }
 
 .fc-wire.is-skipped {
-  stroke: #2c2e35;
+  stroke: var(--border-subtle);
   stroke-dasharray: 4 6;
 }
 
 .fc-wire.is-quiet {
-  stroke: #30333b;
+  stroke: #667072;
   stroke-dasharray: 2 5;
 }
 
 .fc-arrowhead {
-  fill: #3b3e49;
+  fill: #7f898b;
 }
 
 .fc-arrowhead.on {
@@ -885,7 +884,7 @@ input.ui-input.fm-player-name {
 }
 
 .fc-arrowhead.off {
-  fill: #2c2e35;
+  fill: var(--border-subtle);
 }
 
 .fc-node {
@@ -895,9 +894,9 @@ input.ui-input.fm-player-name {
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px 9px;
-  border: 1px solid #30323c;
+  border: 1px solid var(--border-subtle);
   border-radius: 11px;
-  background: linear-gradient(180deg, #25272f, #1f2127);
+  background: var(--bg-card);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 8px 18px rgba(0, 0, 0, 0.28);
   color: var(--text-primary);
   font: inherit;
@@ -907,7 +906,7 @@ input.ui-input.fm-player-name {
 }
 
 .fc-node:hover {
-  border-color: #474b58;
+  border-color: var(--text-muted);
   transform: translateY(-1px);
 }
 
@@ -926,7 +925,7 @@ input.ui-input.fm-player-name {
 
 .fc-node.is-off {
   border-style: dashed;
-  border-color: #353843;
+  border-color: var(--border-subtle);
   background: rgba(255, 255, 255, 0.01);
   box-shadow: none;
   color: var(--text-muted);
@@ -996,7 +995,7 @@ input.ui-input.fm-player-name {
   justify-content: center;
   padding: 0 12px;
   border-style: dashed;
-  border-color: #33363f;
+  border-color: var(--border-subtle);
   background: transparent;
   box-shadow: none;
   color: var(--text-secondary);
@@ -1012,9 +1011,9 @@ input.ui-input.fm-player-name {
   z-index: 2;
   transform: translate(-50%, -50%);
   padding: 2px 9px;
-  border: 1px solid #30323b;
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: #1b1c21;
+  background: var(--bg-panel);
   color: var(--text-secondary);
   font: 500 11px var(--font-ui);
   white-space: nowrap;
@@ -1029,8 +1028,8 @@ input.ui-input.fm-player-name {
 
 .fc-pill.is-selected {
   border-color: var(--accent-primary);
-  background: #12302d;
-  color: var(--accent-bright);
+  background: var(--accent-primary);
+  color: var(--accent-ink);
 }
 
 .fc-pill.is-skipped {
@@ -1043,6 +1042,14 @@ input.ui-input.fm-player-name {
   border-color: transparent;
   background: var(--bg-panel);
   color: var(--text-muted);
+}
+
+/* Left of the upright chart there is room for a narrow label only */
+.fc-vertical .fc-pill.is-fixed {
+  width: 78px;
+  padding: 2px 0;
+  border-radius: var(--radius-md);
+  white-space: normal;
 }
 
 .fc-pill.is-quiet:hover {
@@ -1072,9 +1079,9 @@ input.ui-input.fm-player-name {
   align-items: center;
   gap: 5px;
   padding: 2px 9px;
-  border: 1px solid #30323b;
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: #22242a;
+  background: var(--bg-card);
   color: var(--text-primary);
   font: 500 11.5px var(--font-ui);
   cursor: pointer;
@@ -1086,7 +1093,8 @@ input.ui-input.fm-player-name {
 }
 
 .fc-chip.is-selected {
-  background: #12302d;
+  background: var(--accent-primary);
+  color: var(--accent-ink);
 }
 
 .fc-chip.is-off {

@@ -17,7 +17,7 @@
 
 .seg-leds {
   flex: 45;
-  background-color: #1e3a38;
+  background-color: var(--bg-card-hover);
   border-right: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
@@ -31,7 +31,7 @@
 
 .seg-pwm {
   flex: 15;
-  background-color: #272832;
+  background-color: var(--bg-card);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -107,7 +107,7 @@
 
 .card-device-select:hover .btn-ide {
   background: var(--accent-primary, #10b981);
-  color: #0f172a;
+  color: var(--accent-ink);
   font-weight: 600;
   border-color: var(--accent-primary, #10b981);
 }
@@ -195,7 +195,7 @@
 
 .sim-segmented-btn.active {
   background: var(--accent-primary);
-  color: #0f172a;
+  color: var(--accent-ink);
   font-weight: 700;
 }
 

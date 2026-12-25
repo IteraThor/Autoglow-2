@@ -1,15 +1,15 @@
 // AutoGlow 2 - Studio › Cameras: the board and player camera. Each shows its live picture; drag it to
 // move, scroll or pinch to zoom, double-click for the whole picture. Straighten, dart zoom and a USB
-// camera's picture (automatic or by hand) fold under it. Every change saves by itself (studio-core.js).
+// camera's picture (automatic or by hand) are rows under it. Every change saves by itself (studio-core.js).
 
 import { api } from '../core/api.js';
-import { h } from '../core/dom.js';
+import { h, num } from '../core/dom.js';
 import { toast } from '../core/toast.js';
 import { applyFraming, warpOf, ZOOM_MAX, ZOOM_MIN } from '../../studio/js/framing.js';
 import { setMedia } from '../../studio/js/fill.js';
 import * as core from './studio-core.js';
 import { AUTODARTS_STOPPED, change, icon, imageUrl, streamUrl } from './studio-core.js';
-import { infoTip, segmented } from './studio-parts.js';
+import { cfgGroup, cfgLine, cfgRow, infoTip, segmented, switchLine } from './studio-parts.js';
 
 const $ = id => document.getElementById(id);
 const S = () => core.settings;
@@ -174,8 +174,10 @@ function straightenControls(slot, cam, reframe) {
   const sharpValue = h('span', { class: 'studio-range-value' });
   const mark = h('button', { type: 'button', class: 'stu-btn' }, icon('target', 14), h('span'));
   const remove = h('button', { type: 'button', class: 'stu-btn' }, 'Remove');
+  const now = h('span');
   const sync = () => {
     const marked = !!cam.warp?.points;
+    now.textContent = marked ? `${Math.round(Number(strength.value) * 100)} %` : 'Off';
     strength.disabled = !marked;
     sharpen.disabled = !marked;
     sharpValue.textContent = Number(sharpen.value) > 0 ? `${Math.round(Number(sharpen.value) * 100)} %` : 'off';
@@ -198,10 +200,10 @@ function straightenControls(slot, cam, reframe) {
   }));
   remove.addEventListener('click', () => { cam.warp = null; sync(); reframe(); saveCameras(); });
   sync();
-  return h('details', { class: 'stu-fold' },
-    h('summary', { title: 'For a camera at the side of the board' }, icon('play', 12), 'Straighten',
-      infoTip('For a camera at the side of the board. Click four points on the board once, then choose how far to turn the picture towards a front view. The edges are cropped so no empty corners show.')),
+  return cfgRow('Straighten', 'cam-straighten', [now],
     h('div', { class: 'stu-fold-body studio-straighten' },
+      h('span', { class: 'stu-row stu-hint' }, 'For a camera at the side of the board',
+        infoTip('For a camera at the side of the board. Click four points on the board once, then choose how far to turn the picture towards a front view. The edges are cropped so no empty corners show.')),
       h('div', { class: 'stu-row' }, mark, remove),
       rangeRow('Straighten', strength, value),
       rangeRow('Sharpen far side', sharpen, sharpValue, 'Straightening stretches the far side of the board, which the camera saw with few pixels. This sharpens it, the more the further away.')));
@@ -213,12 +215,11 @@ const DART_ZOOM_DEFAULTS = { enabled: false, delay: 2, zoom: 2.5, lead: 1, hold:
 function dartZoomControls() {
   const dz = S().dart_zoom = { ...DART_ZOOM_DEFAULTS, ...(S().dart_zoom || {}) };
   const save = () => change({ dart_zoom: dz });
-  const enabled = h('input', { type: 'checkbox', class: 'stu-switch', checked: dz.enabled, 'aria-label': 'Dart zoom' });
   const rows = [];
   const slider = (label, key, min, max, step, unit, hint) => {
-    const value = h('span', { class: 'studio-range-value' });
-    const input = h('input', { type: 'range', min, max, step, value: dz[key], 'aria-label': `Dart zoom ${label}` });
-    const show = () => { value.textContent = `${Number(input.value).toFixed(step < 1 ? 1 : 0)}${unit}`; };
+    const value = h('span', { class: 'dsh-val' });
+    const input = h('input', { type: 'range', min, max, step, value: dz[key], 'aria-label': `Dart zoom ${label}`, class: 'dsh-range' });
+    const show = () => { value.textContent = `${num(Number(input.value), step < 1 ? 1 : 0)}${unit}`; };
     input.addEventListener('input', () => {
       dz[key] = Number(input.value);
       // The move starts after the dart was reported, so the lead stays below the delay
@@ -228,23 +229,23 @@ function dartZoomControls() {
       save();
     });
     show();
-    rows.push(rangeRow(label, input, value, hint));
+    const row = cfgLine(label, input, value);
+    row.title = hint;
+    rows.push(row);
     return input;
   };
   slider('Delay', 'delay', 0.5, 5, 0.1, ' s', 'How late the screens show the cameras and the scoreboard. It must be longer than Autodarts needs to report a dart.');
   slider('Zoom', 'zoom', 1.2, 4, 0.1, '×', 'How far the board camera zooms in on a dart');
   const leadInput = slider('Lead', 'lead', 0, 4.5, 0.1, ' s', 'The zoom starts this long before the moment Autodarts reported the dart. Autodarts reports a dart a moment after it landed, so a little more than that looks like the camera knew where it would go.');
   slider('Hold', 'hold', 0.5, 8, 0.5, ' s', 'How long it stays on a dart before zooming back out (the next dart takes over earlier)');
-  const body = h('div', { class: 'studio-dart-zoom-rows' }, rows);
-  const sync = () => body.classList.toggle('is-off', !dz.enabled);
-  enabled.addEventListener('change', () => { dz.enabled = enabled.checked; sync(); save(); });
+  // What the zoom has to set shows while it is on
+  const sync = () => rows.forEach(r => { r.hidden = !dz.enabled; });
   sync();
   const marked = Array.isArray(S().cameras.board.warp?.points);
-  return h('div', { class: 'stu-card stu-dart-zoom' },
-    h('div', { class: 'stu-row' }, h('label', { class: 'stu-switch-row', title: 'The board camera zooms to each dart' }, enabled, h('strong', {}, 'Dart zoom')),
-      infoTip('The board camera zooms to each dart. The screens show the cameras and the scoreboard a few seconds late; meanwhile Autodarts on this computer reports each dart, so the board camera zooms to it before the picture shows it landing. Off: no delay.')),
-    body,
-    marked ? null : h('small', { class: 'stu-hint is-warn' }, 'Mark the board first: Board camera › Straighten'));
+  return cfgGroup(['Dart zoom', infoTip('The board camera zooms to each dart. The screens show the cameras and the scoreboard a few seconds late; meanwhile Autodarts on this computer reports each dart, so the board camera zooms to it before the picture shows it landing. Off: no delay.')],
+    switchLine('Zoom to each dart', 'dart-zoom', 'search', 'The board camera zooms to each dart', dz.enabled, on => { dz.enabled = on; sync(); save(); }),
+    ...rows,
+    marked ? null : h('small', { class: 'cfg-line stu-hint is-warn' }, 'Mark the board first: Board camera › Straighten'));
 }
 
 // --- Picture of a USB camera (V4L2): automatic, then by hand if wanted ------------------------------
@@ -346,7 +347,7 @@ function lookControls(cam, reframe) {
   const body = h('div', { class: 'studio-picture-grid' });
   const pct = v => `${Math.round(v * 100)} %`;
   const sliders = [
-    ['Warmth', 'warmth', -3, 3, 0.1, v => (v > 0 ? '+' : '') + v.toFixed(1), 'Colder or warmer; 0 is neutral grey'],
+    ['Warmth', 'warmth', -3, 3, 0.1, v => (v > 0 ? '+' : '') + num(v, 1), 'Colder or warmer; 0 is neutral grey'],
     ['Colour', 'vibrance', 0, 1, 0.05, pct, 'More colour for dull colours, little for strong ones and skin; 0 is as the camera sends it'],
     ['Contrast', 'contrast', 0, 1, 0.05, pct, 'Gentle S-curve: deeper shadows, brighter highlights'],
     ['Shadows', 'shadows', 0, 0.8, 0.05, pct, 'Brightens dark parts of the picture, as phones do'],
@@ -381,10 +382,12 @@ function pictureControls(slot, cam, reframe) {
   const start = h('button', { type: 'button', class: 'stu-btn is-primary' }, icon('play', 14), h('span'));
   const auto = h('button', { type: 'button', class: 'stu-btn', title: 'Back to the camera\'s own settings and automatics' }, icon('reset', 14), 'Camera automatic');
   const locked = () => Object.keys(cam.controls || {}).length > 0;
+  const now = h('span');
   let lookBox = null;
   let look = null;
   const showState = () => {
     if (!look) return;
+    now.textContent = locked() ? 'Set and locked' : 'Camera automatic';
     start.lastChild.textContent = locked() ? 'Set again' : 'Start';
     auto.hidden = !locked() && !cam.look;
     lookBox.hidden = !cam.look;
@@ -402,8 +405,7 @@ function pictureControls(slot, cam, reframe) {
   const reloadManual = () => { if (byHand.open) { manualFor = cam.device_id; manual.load(); } else manualFor = null; };
   byHand.addEventListener('toggle', () => { if (byHand.open && manualFor !== cam.device_id) reloadManual(); });
 
-  const panel = h('details', { class: 'stu-fold', hidden: !isUsbCam(cam) },
-    h('summary', { title: 'Automatic, or by hand' }, icon('play', 12), 'Picture'),
+  const panel = cfgRow('Picture', `cam-picture-${slot.id}`, [now],
     h('div', { class: 'stu-fold-body' },
       h('span', { class: 'stu-row stu-hint' }, player ? 'Stand where you throw, look at the board, press Start.' : 'Light the board as for a game, press Start.',
         infoTip(player
@@ -413,6 +415,7 @@ function pictureControls(slot, cam, reframe) {
       state,
       lookBox,
       byHand));
+  panel.hidden = !isUsbCam(cam);
   const busy = on => { start.disabled = on; auto.disabled = on; byHand.classList.toggle('is-busy', on); };
 
   start.addEventListener('click', async () => {
@@ -554,7 +557,7 @@ function cameraCard(slot) {
   box.reframe = () => {
     if (box.classList.contains('is-marking')) return;
     applyFraming(box, cam);
-    zoomTag.textContent = `${(cam.zoom || 1).toFixed(1)}×`;
+    zoomTag.textContent = `${num(cam.zoom || 1, 1)}×`;
   };
   frameByHand(box, cam, box.reframe);
   const whole = () => { Object.assign(cam, { zoom: 1, pan_x: 0, pan_y: 0 }); box.reframe(); saveCameras(); };
@@ -570,7 +573,9 @@ function cameraCard(slot) {
   turnIcon();
 
   const select = sourceSelect(slot, cam);
-  const url = h('input', { class: 'stu-input', type: 'url', placeholder: 'http://camera-ip/stream.mjpg', value: cam.url || '', hidden: cam.kind !== 'url', 'aria-label': 'Stream URL' });
+  const url = h('input', { class: 'stu-input', type: 'url', placeholder: 'http://camera-ip/stream.mjpg', value: cam.url || '', 'aria-label': 'Stream URL' });
+  const urlLine = cfgLine('Stream URL', url);
+  urlLine.hidden = cam.kind !== 'url';
   const picture = pictureControls(slot, cam, () => box.reframe());
   const update = () => {
     const [kind, ...rest] = select.value.split(':');
@@ -588,7 +593,7 @@ function cameraCard(slot) {
       cam.kind = select.value;
     }
     cam.url = url.value.trim();
-    url.hidden = cam.kind !== 'url';
+    urlLine.hidden = cam.kind !== 'url';
     picture.refresh();
     saveCameras();
     showPreview(slot.id);
@@ -596,10 +601,11 @@ function cameraCard(slot) {
   select.addEventListener('change', update);
   url.addEventListener('change', update);
 
-  return h('div', { class: 'stu-card stu-cam' },
-    h('div', { class: 'stu-cam-head' }, icon(slot.icon, 16), h('strong', {}, slot.label), h('small', {}, slot.hint), h('span', { class: 'stu-cam-tools' }, rot, mir, reset)),
-    box, select, url, picture,
-    slot.straighten ? straightenControls(slot, cam, box.reframe) : null);
+  return h('section', { class: 'cfg stu-cam' },
+    h('div', { class: 'stu-cam-head' }, h('h2', { class: 'cfg-title' }, slot.label, h('small', {}, slot.hint)), h('span', { class: 'stu-cam-tools' }, rot, mir, reset)),
+    box,
+    h('div', { class: 'cfg-list' }, cfgLine('Source', select), urlLine, picture,
+      slot.straighten ? straightenControls(slot, cam, box.reframe) : null));
 }
 
 // --- The step ----------------------------------------------------------------------------------------
@@ -607,7 +613,7 @@ export function camerasPanel() {
   const cards = h('div', { class: 'stu-cams' }, previewNote('Looking for cameras…'));
   const render = () => {
     stopCameras();
-    cards.replaceChildren(...SLOTS.map(cameraCard), dartZoomControls());
+    cards.replaceChildren(...SLOTS.map(cameraCard), dartZoomControls(), quality);
     SLOTS.forEach(s => showPreview(s.id));
   };
   const refresh = async () => {
@@ -617,11 +623,11 @@ export function camerasPanel() {
     render();
   };
 
-  const quality = segmented(['480p', '720p', '1080p'].map(v => ({ value: v, label: v, title: v === '480p' ? 'Light on Wi-Fi' : '' })), S().camera_resolution,
+  const usb = segmented(['480p', '720p', '1080p'].map(v => ({ value: v, label: v, title: v === '480p' ? 'Light on Wi-Fi' : '' })), S().camera_resolution,
     v => { change({ camera_resolution: v }); SLOTS.forEach(s => showPreview(s.id)); }, 'USB camera quality');
   const fps = segmented([10, 15, 30].map(v => ({ value: String(v), label: `${v} fps` })), String(S().relay_fps),
     v => change({ relay_fps: Number(v) }), 'Frame rate of the Autodarts cameras');
-  const again = h('button', { type: 'button', class: 'stu-btn stu-iconbtn', title: 'Look for cameras again', 'aria-label': 'Look for cameras again' }, icon('refresh', 16));
+  const again = h('button', { type: 'button', class: 'stu-btn' }, icon('refresh', 14), 'Look for cameras again');
   again.addEventListener('click', refresh);
   const allow = h('button', { type: 'button', class: 'stu-btn', title: 'Only for an output shown on this device', hidden: !navigator.mediaDevices?.getUserMedia }, icon('camera', 14), 'This browser’s cameras');
   allow.addEventListener('click', async () => {
@@ -634,12 +640,13 @@ export function camerasPanel() {
     }
   });
 
-  const streaming = h('div', { class: 'stu-card stu-streaming' },
-    h('label', { title: 'Quality of the USB cameras on the screens' }, h('span', { class: 'stu-h' }, 'USB quality'), quality),
-    h('label', { title: 'Autodarts cameras send full-size pictures (about 3.5 MB/s per camera at 15 fps); use 10 fps if the Wi-Fi struggles' }, h('span', { class: 'stu-h' }, 'Autodarts cameras'), fps),
-    h('span', { class: 'stu-row stu-streaming-end' }, again, allow));
+  const usbLine = cfgLine('USB quality', usb);
+  usbLine.title = 'Quality of the USB cameras on the screens';
+  const fpsLine = cfgLine('Autodarts cameras', fps);
+  fpsLine.title = 'Autodarts cameras send full-size pictures (about 3.5 MB/s per camera at 15 fps); use 10 fps if the Wi-Fi struggles';
+  const quality = cfgGroup('Quality', usbLine, fpsLine, h('div', { class: 'cfg-line' }, again, allow));
 
   if (serverCams) render();
   refresh();
-  return h('div', { class: 'stu-cameras' }, cards, streaming);
+  return cards;
 }

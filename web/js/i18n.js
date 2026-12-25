@@ -147,7 +147,7 @@
     if (root.nodeType !== 1 || skipped(root)) return;
     const elems = [root, ...root.querySelectorAll('*')];
     for (const el of elems) {
-      if (el.matches(SKIP)) continue;
+      if (el.matches(SKIP) && el.tagName !== 'TEXTAREA') continue;   // a text field: its hint yes, what was typed never
       if (el.attributes.length) translateAttrs(el);
     }
     for (const el of elems) if (!skipped(el)) translateMixed(el);

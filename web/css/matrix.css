@@ -6,7 +6,6 @@
   --st-fast: .16s;
   --st-base: .28s;
   --st-line: var(--border-subtle);
-  max-width: 1500px;
 }
 
 /* A matrix: one canvas pixel per LED, with the gaps between the LEDs drawn over it */

@@ -6,7 +6,7 @@
 // missing. Edits are a draft until saved.
 
 import { api } from '../core/api.js';
-import { h, placePopup } from '../core/dom.js';
+import { h, placePopup, num } from '../core/dom.js';
 import { toast } from '../core/toast.js';
 import { blendFlow, renderFlowFrame } from './flow-looks.js';
 import { loadEffects, wledEffectPicker } from './idle-lighting.js';
@@ -84,7 +84,7 @@ const hitMeta = id => page.overview.hits.find(s => s.id === id);
 const effectMeta = id => page.overview.catalog.effects.find(e => e.id === id);
 const transitionLabel = id => page.overview.catalog.transitions.find(t => t.id === id)?.label || 'Fade';
 const speedIndex = s => SPEEDS.reduce((best, v, i) => (Math.abs(v - s) < Math.abs(SPEEDS[best] - s) ? i : best), 3);
-const seconds = s => `${Number(s).toFixed(s < 10 ? 1 : 0)} s`;
+const seconds = s => `${num(Number(s), s < 10 ? 1 : 0)} s`;
 
 function playerColour(i = 0) {
   return page.draft.players[i % page.draft.players.length].color;
@@ -922,7 +922,7 @@ function chart() {
 
     const pill = h('button', {
       type: 'button',
-      class: `fc-pill${chosen ? ' is-selected' : ''}${skipped ? ' is-skipped' : ''}${edge.fixed || edge.standby ? ' is-quiet' : ''}`,
+      class: `fc-pill${chosen ? ' is-selected' : ''}${skipped ? ' is-skipped' : ''}${edge.fixed || edge.standby ? ' is-quiet' : ''}${edge.fixed ? ' is-fixed' : ''}`,
       title: edge.step ? `How ${stepMeta(edge.step).label} comes in (click to edit)` : ''
     }, skipped && edge.step ? 'skipped' : edgeLabel(edge));
     const [px, py] = mid;
@@ -1697,7 +1697,7 @@ function editorHead() {
     onclick: () => toggleMenu(kind) }, label, ' ▾');
   return h('header', { class: `fm-profile-bar fm-profile-bar-${currentView()}` },
     h('div', { class: 'fm-bar-main' },
-      h('h1', { class: 'visually-hidden' }, cur ? cur.name : page.name),
+      h('h1', { class: 'page-title' }, 'Lights'),
       segmentBar(),
       page.draft.origin && h('span', { class: 'fm-origin' }, page.draft.origin),
       cur && h('div', { class: 'fm-head-actions' },

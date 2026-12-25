@@ -9,13 +9,16 @@ import { change, focusText, icon, THEMES, themeSwatch } from './studio-core.js';
 
 const S = () => core.settings;
 
-export const section = (label, ...content) => h('section', { class: 'stu-section' }, h('h3', { class: 'stu-h' }, label), ...content);
+// The top row of every TV page: its name, then what the pages share (event preset, save mark, TV button)
+export const tvTop = (title, ...shared) => h('div', { class: 'stu-top' },
+  h('h1', { class: 'page-title' }, title),
+  h('div', { class: 'stu-shared' }, ...shared));
 
 // --- Segmented control with a sliding pill ---------------------------------------------------------
 export function segmented(options, value, onPick, label = '') {
   const pill = h('span', { class: 'stu-seg-pill' });
   const root = h('div', { class: 'stu-seg', role: 'radiogroup', 'aria-label': label }, pill);
-  const buttons = options.map(o => h('button', { type: 'button', role: 'radio', 'data-value': o.value, title: o.title || '' },
+  const buttons = options.map(o => h('button', { type: 'button', role: 'radio', 'data-value': o.value, title: o.title || '', 'data-fk': label ? `seg-${label}-${o.value}` : null },
     o.icon ? icon(o.icon, 16) : null, o.label ?? null));
   root.append(...buttons);
   const set = v => {
@@ -29,11 +32,101 @@ export function segmented(options, value, onPick, label = '') {
   return root;
 }
 
-// A switch with its label, for one on/off setting
-export function switchRow(label, key, onToggle = null) {
-  const sw = h('input', { type: 'checkbox', class: 'stu-switch', checked: S()[key] !== false });
-  sw.addEventListener('change', () => { change({ [key]: sw.checked }); onToggle?.(sw.checked); });
-  return h('label', { class: 'stu-switch-row' }, sw, label);
+// --- Settings as a list -----------------------------------------------------------------------------
+// Every row says what is set now, with its picture; a click opens its choices right under it, one row at a
+// time. On/off settings are switches in the same list. Styles: "Settings as a list" in web/css/studio.css.
+export const cfgGroup = (title, ...rows) => h('section', { class: 'cfg' }, title ? h('h2', { class: 'cfg-title' }, title) : null, h('div', { class: 'cfg-list' }, ...rows));
+
+let openRow = '';   // the open row's key, kept while the page rebuilds the list after a change
+/** now: what the closed row shows; body: what opens under it; off: why it can't be set right now */
+export function cfgRow(label, key, now, body, off = '') {
+  const head = h('button', { type: 'button', class: 'cfg-head', disabled: !!off, 'data-fk': `row-${key}` },
+    h('span', { class: 'cfg-label' }, label), h('span', { class: 'cfg-now' }, ...(off ? [off] : now)), icon('chevron', 16));
+  const under = h('div', { class: 'cfg-body' }, body);
+  const row = h('div', { class: 'cfg-row' }, head, under);
+  row.setOpen = on => { row.classList.toggle('is-open', on); head.setAttribute('aria-expanded', String(on)); under.hidden = !on; };
+  row.setOpen(openRow === key && !off);
+  head.addEventListener('click', () => {
+    const on = !row.classList.contains('is-open');
+    row.closest('.stu-page, .dsh-page')?.querySelectorAll('.cfg-row.is-open').forEach(r => r.setOpen(false));
+    openRow = on ? key : '';
+    row.setOpen(on);
+  });
+  return row;
+}
+/** One of several, as tiles: [value, name, icon name or picture (none: only the name), note] */
+export function pickRow(label, key, options, value, set, off = '') {
+  const cur = options.find(o => o[0] === value) || options[0];
+  const pic = p => (typeof p === 'string' ? icon(p, 20) : p ? p.cloneNode(true) : null);
+  return cfgRow(label, key, [pic(cur[2]), cur[1]], h('div', { class: 'stu-tiles', role: 'group', 'aria-label': label }, ...options.map(([v, name, p, note]) => {
+    const on = v === cur[0];
+    const b = h('button', { type: 'button', class: `stu-tile${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title: note || name, 'data-fk': `${key}-${v}` }, pic(p), h('span', {}, name));
+    b.addEventListener('click', () => set(v));
+    return b;
+  })), off);
+}
+/** A setting that is always open: a slider, a field, a few words to choose from */
+export const cfgLine = (label, ...controls) => h('div', { class: 'cfg-line' }, h('span', { class: 'cfg-label' }, label), ...controls);
+/** On or off. onName: the name is a button of its own (it picks the part in the preview); extra: controls before the switch */
+export function switchLine(label, key, ico, note, on, toggle, { onName = null, picked = false, mark = null, extra = [] } = {}) {
+  const sw = h('input', { type: 'checkbox', class: 'stu-switch', checked: on, 'aria-label': label, 'data-fk': `sw-${key}` });
+  const name = h(onName ? 'button' : 'span', { class: 'cfg-name', type: onName ? 'button' : null, 'aria-pressed': onName ? String(picked) : null, 'data-fk': onName ? `name-${key}` : null }, icon(ico, 18), label, mark);
+  if (onName) name.addEventListener('click', onName);
+  const row = h(onName ? 'div' : 'label', { class: `cfg-switch${picked ? ' is-picked' : ''}${on ? '' : ' is-off'}`, title: note }, name, ...extra, sw);
+  sw.addEventListener('change', () => { row.classList.toggle('is-off', !sw.checked); toggle(sw.checked); });
+  return row;
+}
+/** A row that leads to another place: now says what is set there */
+export function linkRow(label, key, now, open) {
+  const b = h('button', { type: 'button', class: 'cfg-head', 'data-fk': `row-${key}` }, h('span', { class: 'cfg-label' }, label), h('span', { class: 'cfg-now' }, ...now), icon('right', 16));
+  b.addEventListener('click', open);
+  return h('div', { class: 'cfg-row' }, b);
+}
+/** − value + : [icon, name, what it does (nothing: it can't)] on both sides; no value: only the two buttons */
+export function stepper(label, value, key, less, more) {
+  const btn = ([ico, name, fn]) => {
+    const b = h('button', { type: 'button', 'aria-label': name, title: name, disabled: !fn, 'data-fk': `${key}-${ico}` }, icon(ico, 16));
+    if (fn) b.addEventListener('click', fn);
+    return b;
+  };
+  return h('div', { class: 'cfg-step', role: 'group', 'aria-label': label }, btn(less), value == null ? null : h('output', {}, value), btn(more));
+}
+/** A text field; empty = the wording in the placeholder */
+export function fieldLine(label, key, value, placeholder, max, set) {
+  const input = h('input', { type: 'text', class: 'stu-input', value: value || '', placeholder, maxlength: max, 'aria-label': label, 'data-fk': `field-${key}` });
+  input.addEventListener('input', () => set(input.value));
+  return cfgLine(label, input);
+}
+
+// --- The same on Tournament and Club Stats: S are the page's settings, change() keeps an edit ----------
+/** Text size, margin and calm. notes: what large and calm do on this page's TVs */
+export function screenRows(S, change, safeFrame, notes) {
+  const aa = big => h('b', { class: `cfg-aa${big ? ' is-large' : ''}` }, 'Aa');
+  const safe = h('input', { type: 'range', min: 0, max: 5, step: 1, value: S.safe, class: 'dsh-range', 'aria-label': 'Safe-area margin', 'data-fk': 'safe' });
+  const val = h('span', { class: 'dsh-val' }, `${S.safe} %`);
+  safe.addEventListener('input', () => { val.textContent = `${safe.value} %`; safeFrame(Number(safe.value)); });
+  safe.addEventListener('change', () => change({ safe: Number(safe.value) }));
+  safe.addEventListener('pointerdown', () => safeFrame(Number(safe.value)));
+  const margin = cfgLine('Edge margin', safe, val);
+  margin.title = 'A margin for TVs that cut off the edges';
+  return [
+    pickRow('Text size', 'text', [['normal', 'Normal', aa(false), 'Normal text'], ['large', 'Large', aa(true), notes.large]], S.text || 'normal', v => change({ text: v })),
+    margin,
+    switchLine('Calm', 'calm', 'waves', notes.calm, S.calm !== false, on => change({ calm: on }))
+  ];
+}
+/** items: [key, name, icon, what it tells]; hint: the example in the empty field */
+export function tickerGroup(S, change, items, hint) {
+  const on = S.ticker !== false;
+  const text = h('textarea', { class: 'stu-input dsh-text', rows: 2, maxlength: 300, placeholder: hint, 'aria-label': 'Own messages, one per line', 'data-fk': 'ticker-text' }, S.ticker_text || '');
+  text.addEventListener('input', () => change({ ticker_text: text.value }));
+  return cfgGroup('Ticker',
+    switchLine('Ticker', 'ticker', 'ticker', 'Highlights running along the bottom of every TV', on, v => change({ ticker: v })),
+    // What the ticker has to set shows while it runs
+    on && h('div', { class: 'cfg-switches' }, ...items.map(([key, name, ico, note]) =>
+      switchLine(name, `tk-${key}`, ico, note, S.ticker_items?.[key] !== false, v => change({ ticker_items: { ...S.ticker_items, [key]: v } })))),
+    on && cfgLine('Speed', segmented([{ value: 'slow', label: 'Slow' }, { value: 'normal', label: 'Normal' }, { value: 'fast', label: 'Fast' }], S.ticker_speed || 'normal', v => change({ ticker_speed: v }), 'Ticker speed')),
+    on && cfgLine('Own messages', text));
 }
 
 // --- Look: theme swatches and accent colours --------------------------------------------------------
@@ -44,7 +137,7 @@ const ACCENTS = ['#1fa34a', '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899', '#ef4444
 let lookState = null;   // { sync, studio: {theme, accent}, dashboard: {…}, overlay: {…} } as the server has it
 
 export function lookPicker({ page = 'studio', onPick = null } = {}) {
-  const root = h('div', { class: 'stu-look-picker' });
+  const root = h('div', { class: 'cfg-part' });
   const send = async body => {
     const mine = lookState[page];
     if (body.theme) mine.theme = body.theme;
@@ -65,14 +158,6 @@ export function lookPicker({ page = 'studio', onPick = null } = {}) {
     if (!lookState) return;
     const mine = lookState[page];
     const accent = mine.accent || '#3b82f6';
-    const sw = h('input', { type: 'checkbox', class: 'stu-switch', checked: lookState.sync, 'data-fk': 'look-sync' });
-    sw.addEventListener('change', () => send({ sync: sw.checked }));
-    const grid = h('div', { class: 'stu-looks' }, ...THEMES.map(t => {
-      const btn = h('button', { type: 'button', class: `stu-look${mine.theme === t.id ? ' is-on' : ''}`, title: t.name, 'data-fk': `look-${t.id}` },
-        themeSwatch(t, accent), t.name);
-      btn.addEventListener('click', () => send({ theme: t.id }));
-      return btn;
-    }));
     const custom = h('input', { type: 'color', value: accent, 'aria-label': 'Own colour' });
     custom.addEventListener('change', () => send({ accent: custom.value }));
     const accents = h('div', { class: 'stu-accents' }, ...ACCENTS.map(c => {
@@ -80,10 +165,12 @@ export function lookPicker({ page = 'studio', onPick = null } = {}) {
       b.addEventListener('click', () => send({ accent: c }));
       return b;
     }), h('label', { class: `stu-accent stu-accent-custom${mine.accent && !ACCENTS.includes(mine.accent.toLowerCase()) ? ' is-on' : ''}`, title: 'Own colour' }, custom));
+    const fk = root.contains(document.activeElement) ? document.activeElement.dataset.fk : null;
     root.replaceChildren(
-      h('label', { class: 'stu-switch-row', title: 'On: a change here changes the Studio, the Dashboard, the Overlay and Club Stats. Off: each page keeps its own look.' },
-        sw, 'Same look on Studio, Dashboard, Overlay and Club Stats'),
-      section('Look', grid), section('Accent colour', accents));
+      pickRow('Look', 'look', THEMES.map(t => [t.id, t.name, themeSwatch(t, accent)]), mine.theme, v => send({ theme: v })),
+      cfgRow('Accent colour', 'accent', [h('i', { class: 'cfg-dot', style: `background:${accent}` })], accents),
+      switchLine('Same look on Studio, Tournament, Overlay and Club Stats', 'look-sync', 'palette', 'On: a change here changes the Studio, Tournament, Overlay and Club Stats pages. Off: each page keeps its own look.', lookState.sync, on => send({ sync: on })));
+    if (fk) root.querySelector(`[data-fk="${fk}"]`)?.focus();
   };
   render();
   api('/api/look').then(v => { lookState = v; render(); }).catch(err => toast.error(err.message));
@@ -101,25 +188,19 @@ const LAYOUTS = {
 // A camera slot in use (same rule as the output, web/studio/js/cameras.js)
 const hasCamera = cam => !!cam && (((cam.kind === 'server' || cam.kind === 'device') && !!cam.device_id) || (cam.kind === 'url' && !!cam.url));
 
-export function layoutPicker() {
-  const root = h('div', { class: 'stu-layouts', role: 'radiogroup', 'aria-label': 'Cameras on screen' });
+export function layoutRow() {
+  const root = h('div', { class: 'cfg-part' });
   const render = () => {
     // One camera fills the screen and none shows the overlays on the background: no layout to pick
     const used = ['board', 'player'].filter(k => hasCamera(S().cameras?.[k]));
-    if (used.length < 2) {
-      root.replaceChildren(h('p', { class: 'stu-hint', title: 'Choose cameras in Studio › Cameras' }, used.length
-        ? `Only the ${used[0]} camera: it fills the screen.`
-        : 'No camera: the graphics show on the Studio background.'));
-      return;
-    }
-    const cur = S().auto_direct ? 'auto' : S().layout;
-    root.replaceChildren(...Object.entries(LAYOUTS).map(([id, l]) => {
-      const pic = h('span', { class: 'stu-layout-pic' }, l.boxes.map(([left, top, w, hh]) => h('span', { style: `left:${left};top:${top};width:${w};height:${hh}` })));
-      const b = h('button', { type: 'button', role: 'radio', 'aria-checked': String(cur === id), class: `stu-layout${cur === id ? ' is-on' : ''}`, 'data-layout': id, title: l.title }, pic, l.label);
-      const values = id === 'auto' ? { auto_direct: true } : { auto_direct: false, layout: id };
-      b.addEventListener('click', () => { change(values); render(); });
-      return b;
-    }));
+    const off = used.length === 2 ? '' : used.length ? `Only the ${used[0]} camera: it fills the screen.` : 'No camera: the graphics show on the Studio background.';
+    root.replaceChildren(pickRow('Cameras', 'layout', Object.entries(LAYOUTS).map(([id, l]) =>
+      [id, l.label, h('span', { class: 'stu-layout-pic' }, l.boxes.map(([left, top, w, hh]) => h('span', { style: `left:${left};top:${top};width:${w};height:${hh}` }))), l.title]),
+    S().auto_direct ? 'auto' : S().layout, id => {
+      change(id === 'auto' ? { auto_direct: true } : { auto_direct: false, layout: id });
+      render();
+      root.querySelector(`[data-fk="layout-${id}"]`)?.focus();
+    }, off));
   };
   render();
   return root;
@@ -228,7 +309,7 @@ export function textsEditor(names, { onLeave = () => focusText(null), toggles = 
 // The number of texts in these groups
 export const textCount = names => textGroups(names).reduce((n, g) => n + g.items.length, 0);
 
-// --- Parts of the overlay as picture tiles: a click switches one, hovering outlines it in the preview --
+// --- Parts of the overlay, on or off ----------------------------------------------------------------
 // id: [label, setting, icon, what it is]
 const PARTS = {
   overlay: ['Overlay', 'show_overlay', 'layers', 'Scoreboard and graphics. Off: only the cameras'],
@@ -239,16 +320,10 @@ const PARTS = {
   blur: ['Camera behind', 'idle_blur', 'blur', 'The board camera, blurred, behind the idle screen']
 };
 
-export function partTiles(ids) {
-  return h('div', { class: 'stu-tiles' }, ids.map(id => {
-    const [label, key, ico, note] = PARTS[id];
-    const b = h('button', { type: 'button', class: 'stu-tile', title: note }, icon(ico, 22), h('span', {}, label));
-    const show = () => { const on = S()[key] !== false; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); };
-    b.addEventListener('click', () => { change({ [key]: S()[key] === false }); show(); });
-    show();
-    return b;
-  }));
-}
+export const partSwitches = ids => h('div', { class: ids.length > 1 ? 'cfg-switches' : 'cfg-part' }, ids.map(id => {
+  const [label, key, ico, note] = PARTS[id];
+  return switchLine(label, `part-${id}`, ico, note, S()[key] !== false, on => change({ [key]: on }));
+}));
 
 // A small (i) that opens a longer explanation in a popover
 export function infoTip(...content) {

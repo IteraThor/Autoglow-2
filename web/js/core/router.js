@@ -1,5 +1,6 @@
 // AutoGlow 2 - Page router
-// One table maps every URL to a view (rail item), an optional sub-view (tab) and the pane that shows it.
+// One table maps every URL to a view (menu item), an optional sub-view (tab) and the pane that shows it.
+// Views with the same group sit under one menu item (TVs).
 // Older links are redirected to their canonical page. Back/Forward work through popstate.
 
 import { appStore } from './store.js';
@@ -14,7 +15,7 @@ export const VIEWS = [
     ]
   },
   {
-    id: 'lighting', label: 'Lighting', path: '/lighting',
+    id: 'lighting', label: 'Lights', path: '/lighting',
     subs: [
       { id: 'flow', label: 'Flow Matrix', pane: 'tab-simulator' }
     ]
@@ -22,13 +23,13 @@ export const VIEWS = [
   // What the LED matrices show (web/js/features/matrix.js)
   { id: 'matrix', label: 'Matrix', path: '/matrix', pane: 'tab-matrix' },
   // One page: setup and the show as a timeline (web/js/features/studio.js); old /studio/<sub> links land here
-  { id: 'studio', label: 'Studio', path: '/studio', pane: 'tab-studio' },
+  { id: 'studio', group: 'tvs', label: 'Studio', path: '/studio', pane: 'tab-studio' },
   // The Local Tournament TVs: presets, scenes, look (web/js/features/dashboard.js)
-  { id: 'dashboard', label: 'Dashboard', path: '/dashboard', pane: 'tab-dashboard' },
+  { id: 'dashboard', group: 'tvs', label: 'Tournament', path: '/dashboard', pane: 'tab-dashboard' },
   // The club's numbers on the TVs while nothing else is going on (web/js/features/club-stats.js)
-  { id: 'club-stats', label: 'Club Stats', path: '/club-stats', pane: 'tab-clubstats' },
+  { id: 'club-stats', group: 'tvs', label: 'Club', path: '/club-stats', pane: 'tab-clubstats' },
   // The Local Tournament match screen on the boards: look and parts (web/js/features/overlay.js)
-  { id: 'overlay', label: 'Overlay', path: '/overlay', pane: 'tab-overlay' },
+  { id: 'overlay', group: 'tvs', label: 'Overlay', path: '/overlay', pane: 'tab-overlay' },
   // The club roster: members with pictures and profiles (web/js/features/players.js)
   { id: 'players', label: 'Players', path: '/players', pane: 'tab-players' },
   // The original AutoGlow 1: Board Manager API -> one WLED controller on USB (web/js/features/classic.js)

@@ -3,13 +3,13 @@
 // (src/club/coach.rs). Board coordinates are 1.0 at the outer edge of the double ring, +y to the 20.
 
 import { api } from '../core/api.js';
-import { esc, h } from '../core/dom.js';
+import { esc, h, num } from '../core/dom.js';
 import { avatar, icon } from './studio-core.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const R = { bull: 6.35, b25: 15.9, tIn: 99, tOut: 107, dIn: 162, dOut: 170 };
-const fmt = (v, d = 1) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '–');
+const fmt = (v, d = 1) => (typeof v === 'number' && Number.isFinite(v) ? num(v, d) : '–');
 const when = s => (s ? new Date(s * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const short = s => (s ? new Date(s * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
 const panel = (title, ...body) => h('div', { class: 'pl-panel' }, title ? h('h3', { class: 'stu-h' }, title) : null, ...body);
@@ -179,7 +179,7 @@ function delta(now, before, lowerBetter = false, d = 1) {
   const diff = now - before;
   if (Math.abs(diff) < 10 ** -d / 2) return h('span', { class: 'pl-delta' }, '±0');
   const good = lowerBetter ? diff < 0 : diff > 0;
-  return h('span', { class: `pl-delta ${good ? 'is-good' : 'is-bad'}` }, `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(d)}`);
+  return h('span', { class: `pl-delta ${good ? 'is-good' : 'is-bad'}` }, `${diff > 0 ? '▲' : '▼'} ${num(Math.abs(diff), d)}`);
 }
 
 function segmented(items, current, onPick, cls = '') {
@@ -287,7 +287,7 @@ export function progressView(c) {
     const [key, label, d, lower] = METRICS.find(m => m[0] === progMetric) || METRICS[0];
     const per = c.trend.per_30_days;
     const proj = typeof per === 'number' && key === 'average'
-      ? h('p', { class: 'pl-muted' }, `At this pace the average moves ${per >= 0 ? 'up' : 'down'} ${Math.abs(per).toFixed(1)} per month.`) : null;
+      ? h('p', { class: 'pl-muted' }, `At this pace the average moves ${per >= 0 ? 'up' : 'down'} ${num(Math.abs(per), 1)} per month.`) : null;
     const m = c.month, mt = (k, l, dd, lb, unit = '') => tile(l, typeof m.this[k] === 'number' ? `${fmt(m.this[k], dd)}${unit}` : '–', null, 'pl-mtile');
     const mtiles = [['average', 'Average', 2, false], ['first9', 'First 9', 2, false], ['checkout_pct', 'Checkout', 1, false, '%'], ['spread', 'Group radius', 1, true, ' mm']].map(([k, l, dd, lb, unit]) => {
       const t = mt(k, l, dd, lb, unit);
@@ -476,9 +476,9 @@ export async function gameReport(id, memberId, members, close, remove) {
       const head = h('div', { class: 'pl-report-head' },
         r.players.map((x, i) => h('button', { type: 'button', class: `pl-rplayer${i === who ? ' is-on' : ''}${x.won ? ' is-won' : ''}`, onclick: () => { who = i; draw(); } },
           byId[x.member] ? avatar(byId[x.member]) : h('span', { class: 'stu-avatar' }, x.name.slice(0, 2)),
-          h('span', {}, h('b', {}, x.name), h('small', {}, `${r.sets ? `${x.sets} sets` : `${x.legs} legs`} · ${fmt(x.average, 2)} avg${x.bot ? ' · bot' : ''}`)))));
+          h('span', {}, h('b', { translate: 'no' }, x.name), h('small', {}, `${r.sets ? `${x.sets} sets` : `${x.legs} legs`} · ${fmt(x.average, 2)} avg${x.bot ? ' · bot' : ''}`)))));
       const legs = r.legs.length ? h('div', { class: 'pl-table-wrap' }, h('table', { class: 'pl-table' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Leg'), ...r.players.map(x => h('th', { colspan: 3 }, x.name)))),
+        h('thead', {}, h('tr', {}, h('th', {}, 'Leg'), ...r.players.map(x => h('th', { colspan: 3, translate: 'no' }, x.name)))),
         h('tbody', {}, r.legs.map(l => h('tr', {},
           h('td', {}, r.sets ? `${l.set}.${l.leg}` : String(l.leg)),
           ...l.players.flatMap((x, i) => [
@@ -533,7 +533,7 @@ export function compareView(p, c, members, period, onOpen) {
   const others = members.filter(m => m.id !== p.id).sort((x, y) => x.name.localeCompare(y.name));
   const draw = async () => {
     const pick = h('select', { class: 'pl-sort', 'aria-label': 'Compare with', onchange: e => { compareWith = e.target.value; draw(); } },
-      h('option', { value: '' }, 'Club average'), others.map(m => h('option', { value: m.id, selected: m.id === compareWith }, m.name)));
+      h('option', { value: '' }, 'Club average'), others.map(m => h('option', { value: m.id, selected: m.id === compareWith, translate: 'no' }, m.name)));
     let o = null;
     const other = others.find(m => m.id === compareWith);
     if (other) {
@@ -551,7 +551,7 @@ export function compareView(p, c, members, period, onOpen) {
     ];
     const better = (a, b, lower) => typeof a === 'number' && typeof b === 'number' && a !== b && (lower ? a < b : a > b);
     const table = h('div', { class: 'pl-table-wrap' }, h('table', { class: 'pl-table pl-compare' },
-      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { class: 'is-num' }, p.name), h('th', { class: 'is-num' }, other ? other.name : `Club (${club.members} members)`))),
+      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { class: 'is-num', translate: 'no' }, p.name), h('th', { class: 'is-num' }, other ? other.name : `Club (${club.members} members)`))),
       h('tbody', {}, rows.map(([l, get, clubV, d, lower]) => {
         const a = get(c), b = other ? (o ? get(o) : null) : clubV;
         return h('tr', {}, h('td', {}, l), h('td', { class: `is-num${better(a, b, lower) ? ' is-better' : ''}` }, fmt(a, d)), h('td', { class: `is-num${better(b, a, lower) ? ' is-better' : ''}` }, fmt(b, d)));
@@ -560,7 +560,7 @@ export function compareView(p, c, members, period, onOpen) {
       h('div', { class: 'pl-bar-row is-left' }, h('span', { class: 'pl-muted' }, 'Compare with'), pick, other ? h('button', { type: 'button', class: 'stu-btn', onclick: () => onOpen(other.id) }, `Open ${other.name}`) : null),
       h('div', { class: 'pl-cols' },
         panel('Side by side', table),
-        panel('Shape of the game', radar(c, o), h('div', { class: 'pl-legend' }, h('b', { class: 'pl-key is-s' }), p.name, o ? [h('b', { class: 'pl-key is-b' }), other.name] : null),
+        panel('Shape of the game', radar(c, o), h('div', { class: 'pl-legend' }, h('b', { class: 'pl-key is-s' }), h('span', { translate: 'no' }, p.name), o ? [h('b', { class: 'pl-key is-b' }), h('span', { translate: 'no' }, other.name)] : null),
           muted('Each axis runs from weak at the centre to strong at the edge. Missing numbers sit at the centre.'))));
   };
   draw();

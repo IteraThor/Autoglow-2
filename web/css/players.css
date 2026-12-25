@@ -8,13 +8,12 @@
   --st-fast: .16s;
   --st-base: .28s;
   --st-line: var(--border-subtle);
-  max-width: 1200px;
   font: var(--fs-md) var(--font-ui);
 }
 
 .pl-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
-.pl-head h1 { margin: 0; font-size: 22px; font-weight: 700; }
-.pl-head p { margin: 2px 0 0; color: var(--text-secondary); font-size: var(--fs-sm); }
+.pl-head h1 { margin: 0; font: var(--font-title); font-stretch: 108%; }
+.pl-head p { margin: var(--space-2) 0 0; color: var(--text-secondary); font-size: var(--fs-sm); }
 
 .pl-tools { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-4) 0 var(--space-3); }
 .pl-search { width: min(280px, 100%); height: 36px; padding: 0 var(--space-3); background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-primary); font: inherit; }
@@ -68,7 +67,7 @@
 .pl-seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 10px; flex-wrap: wrap; }
 .pl-seg button { border: 0; background: none; color: var(--text-secondary); font: inherit; font-weight: 600; font-size: var(--fs-sm); padding: 6px 12px; border-radius: 7px; cursor: pointer; }
 .pl-seg button:hover { color: var(--text-primary); }
-.pl-seg button.is-on { background: var(--bg-card-hover); color: var(--text-primary); }
+.pl-seg button.is-on { background: var(--bg-chosen); color: var(--text-primary); }
 .pl-bar-row { display: flex; justify-content: flex-end; margin: var(--space-3) 0; }
 .pl-sort { height: 36px; padding: 0 var(--space-2); background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 9px; color: var(--text-primary); font: inherit; font-size: var(--fs-sm); }
 .pl-lead { color: var(--text-secondary); font-size: var(--fs-sm); margin: var(--space-4) 0 var(--space-3); max-width: 70ch; }
@@ -218,7 +217,7 @@
 .pl-legend { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-muted); font-size: 12px; flex-wrap: wrap; }
 .pl-legend-ramp { display: inline-block; width: 120px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #14b8a6, #facc15 55%, #f43f5e); }
 .pl-key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 6px; }
-.pl-key.is-s { background: #2dd4bf; }
+.pl-key.is-s { background: var(--accent-primary); }
 .pl-key.is-d { background: #facc15; }
 .pl-key.is-o { background: #a1a1aa; }
 .pl-key.is-b { background: #f59e0b; }
@@ -263,13 +262,13 @@
 .pl-lb > b { font-size: 18px; text-align: right; font-variant-numeric: tabular-nums; }
 .pl-lb-t { display: flex; height: 24px; border-radius: 6px; overflow: hidden; background: var(--bg-input); }
 .pl-lb-t i { display: flex; align-items: center; justify-content: center; min-width: 22px; font-style: normal; font-weight: 700; font-size: 12px; color: #0b0c0f; }
-.pl-lb-t i.is-a, .pl-key.is-a { background: #5eead4; }
+.pl-lb-t i.is-a, .pl-key.is-a { background: var(--accent-primary); }
 .pl-lb-t i.is-b, .pl-key.is-b2 { background: #facc15; }
 .pl-key.is-a, .pl-key.is-b2, .pl-key.is-ramp { border-radius: 3px; }
-.pl-key.is-ramp { background: #2dd4bf; }
+.pl-key.is-ramp { background: #7f898b; }
 .pl-legend.is-left { justify-content: flex-start; margin-top: var(--space-2); }
 .pl-rg-t { position: relative; height: 8px; border-radius: 4px; background: var(--bg-input); }
-.pl-rg-t i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: #2dd4bf; }
+.pl-rg-t i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: #7f898b; }
 .pl-tile span span { display: inline; margin: 0; }
 .pl-rg-t em, .pl-rg-club { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--text-primary); }
 .pl-rg-club { position: static; display: inline-block; height: 12px; margin-left: 8px; }
@@ -279,7 +278,7 @@
 .pl-drow:hover, .pl-drow.is-on { background: var(--bg-card-hover); }
 .pl-flag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 99px; }
 .pl-flag.is-good { background: rgba(16, 185, 129, .14); color: var(--status-success); }
-.pl-flag.is-bad { background: rgba(244, 63, 94, .14); color: var(--status-danger); }
+.pl-flag.is-bad { background: rgba(var(--danger-rgb), .08); color: var(--status-danger); }
 
 /* Game report */
 .pl-report-head { display: flex; gap: var(--space-2); flex-wrap: wrap; }
